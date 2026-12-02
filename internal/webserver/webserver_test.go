@@ -23,7 +23,8 @@ import (
 )
 
 const (
-	readToken    = "read-token"
+	readToken = "read-token"
+	// writeToken was a write token before 0.14.0; now it is no token at all.
 	writeToken   = "write-token"
 	uploadToken  = "upload-token-dualis"
 	resolveToken = "resolve-token"
@@ -50,7 +51,6 @@ func newTestServer(t *testing.T, store storage.Store, trustedProxies []string) t
 	router, err := SetupRouter(SetupConfig{
 		Log:                log,
 		APITokens:          []string{readToken},
-		APIWriteTokens:     []string{writeToken},
 		APIResolveTokens:   []string{resolveToken},
 		SourceUploadTokens: []SourceUploadToken{{Source: "dualis", Token: uploadToken}},
 		GroupSvc:           svc,
@@ -314,5 +314,21 @@ func TestRemovedRoutesAreNotFound(t *testing.T) {
 	}
 	if members, _ := s.store.GetDirectMembers(context.Background(), "kurs", ""); len(members) != 1 {
 		t.Errorf("the group changed: %v", members)
+	}
+}
+
+// The former write token is no token any more: 401 everywhere, on the upload too.
+func TestWriteTokenIsGone(t *testing.T) {
+	s := newTestServer(t, storage.NewMemoryStore(zap.NewNop().Sugar()), nil)
+	src := &common.Source{ID: uuid.New(), Name: "dualis", Type: common.SourceTypeCSV}
+	if err := s.store.CreateSource(context.Background(), src); err != nil {
+		t.Fatal(err)
+	}
+	if w := s.do(http.MethodGet, "/v1/groups", writeToken, "", nil); w.Code != http.StatusUnauthorized {
+		t.Errorf("read with the former write token: %d %s", w.Code, w.Body)
+	}
+	ct, body := multipartFile(t, []byte("kurs,anna@dhbw.de\n"))
+	if w := s.do(http.MethodPost, "/v1/sync/sources/"+src.ID.String()+"/upload", writeToken, ct, body); w.Code != http.StatusUnauthorized {
+		t.Errorf("upload with the former write token: %d %s", w.Code, w.Body)
 	}
 }

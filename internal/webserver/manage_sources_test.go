@@ -41,7 +41,7 @@ func TestManageSourcesAdminsOnly(t *testing.T) {
 		if w := s.as(r.method, r.path, "id-root@x", "dekan@x", r.body); w.Code != http.StatusForbidden {
 			t.Errorf("admin acting for a manager %s %s: %d %s", r.method, r.path, w.Code, w.Body)
 		}
-		if w := s.do(r.method, r.path, writeToken, "application/json", []byte(r.body)); w.Code != http.StatusUnauthorized {
+		if w := s.do(r.method, r.path, readToken, "application/json", []byte(r.body)); w.Code != http.StatusUnauthorized {
 			t.Errorf("API token %s %s: %d %s", r.method, r.path, w.Code, w.Body)
 		}
 	}

@@ -42,7 +42,6 @@ func devSetup(t *testing.T, cfg SetupConfig) (SetupConfig, *groupmgmt.Service) {
 	engine := syncp.NewEngine(store, relations, log)
 	cfg.Log = log
 	cfg.APITokens = []string{readToken}
-	cfg.APIWriteTokens = []string{writeToken}
 	cfg.GroupSvc = svc
 	cfg.Store = store
 	cfg.SyncEngine = engine

@@ -44,12 +44,9 @@ var ErrInvalidRelation = errors.New("invalid relation")
 // ErrInvalidExpiry is returned for an expiry that is not in the future.
 var ErrInvalidExpiry = errors.New("invalid expiry")
 
-// ActorAPIToken is the actor recorded for a change made with a write token: a service or an operator's script, not a person signed in.
-const ActorAPIToken = "api-token"
-
 // Caller is who changes a group and with which right. Everything is judged by Tokens, the tokens of the person the request acts as; Actor and OnBehalfOf only go into the history.
 type Caller struct {
-	// Actor is the person signed in, or ActorAPIToken.
+	// Actor is the person signed in, or "system" for what the service does by itself.
 	Actor string
 	// OnBehalfOf is the person an admin acts for; empty otherwise.
 	OnBehalfOf string
@@ -58,9 +55,6 @@ type Caller struct {
 	// Admin may maintain every group of the local source, create and delete groups.
 	Admin bool
 }
-
-// APITokenCaller is the caller behind a write token. A write token has always been able to change every group the API owns, so it is an admin here.
-func APITokenCaller() Caller { return Caller{Actor: ActorAPIToken, Admin: true} }
 
 // Service handles all group and member management operations.
 type Service struct {

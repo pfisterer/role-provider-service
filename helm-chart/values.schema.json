@@ -143,9 +143,6 @@
               "type": "string",
               "description": "Read-only API tokens, comma-separated. Only used when the chart creates its own Secret; then it must be set to a real secret (at least 32 characters, not the old placeholder change-me)."
             },
-            "writeTokens": {
-              "type": "string"
-            },
             "sourceUploadTokens": {
               "type": "string"
             },

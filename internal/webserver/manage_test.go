@@ -49,7 +49,6 @@ func newManageServer(t *testing.T) testServer {
 	router, err := SetupRouter(SetupConfig{
 		Log:                log,
 		APITokens:          []string{readToken},
-		APIWriteTokens:     []string{writeToken},
 		SourceUploadTokens: []SourceUploadToken{{Source: "dualis", Token: uploadToken}},
 		GroupSvc:           groupmgmt.NewService(store, nil, relations, local.ID, 5*time.Second, log),
 		Store:              store,

@@ -16,8 +16,8 @@ import (
 	"go.uber.org/zap"
 )
 
-// admin is the caller behind a write token.
-var admin = APITokenCaller()
+// admin changes groups the way the service does at startup.
+var admin = Caller{Actor: "system", Admin: true}
 
 // newTestService returns a service on an empty in-memory store with a local source named "ZWR".
 func newTestService(t *testing.T, relationNames ...string) (*Service, *storage.MemoryStore) {
@@ -371,8 +371,8 @@ func TestHistory(t *testing.T) {
 	want := []string{
 		"member_removed dekan@x  user:a@x",
 		"member_added root@x dekan@x user:a@x",
-		"manager_added api-token  user:dekan@x",
-		"group_created api-token  ",
+		"manager_added system  user:dekan@x",
+		"group_created system  ",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("history\n got %q\nwant %q", got, want)

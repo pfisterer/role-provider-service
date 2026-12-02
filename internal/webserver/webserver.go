@@ -27,8 +27,8 @@ import (
 type SetupConfig struct {
 	DevMode        bool
 	Log            *zap.SugaredLogger
-	APITokens      []string
-	APIWriteTokens []string
+	// APITokens are the read tokens: every GET under /v1 outside /v1/manage. Nothing under /v1 writes with an API token; groups and sources change under /v1/manage, the upload takes an upload token.
+	APITokens []string
 	// APIResolveTokens may call only the read routes the consuming services need (see resolveRoutes).
 	APIResolveTokens []string
 	// SourceUploadTokens may each upload to one sync source and do nothing else.
@@ -121,7 +121,7 @@ func SetupRouter(cfg SetupConfig) (*gin.Engine, error) {
 	apiGroup.Use(limitRequestBody())
 
 	// Authentication.
-	apiGroup.Use(BearerAuthMiddleware(cfg.APITokens, cfg.APIWriteTokens, cfg.APIResolveTokens, cfg.SourceUploadTokens, cfg.Log))
+	apiGroup.Use(BearerAuthMiddleware(cfg.APITokens, cfg.APIResolveTokens, cfg.SourceUploadTokens, cfg.Log))
 	// Response bodies here are group memberships: names and mail addresses of
 	// real people. That belongs in a local debug session, never in the cluster's
 	// central log storage — so this middleware exists only in dev mode.
@@ -181,8 +181,8 @@ const indexHTML = `<!DOCTYPE html>
 <body>
   <h1>role-provider-service</h1>
   <p>Group and role directory. Every <code>/v1</code> endpoint requires a bearer token:
-     <code>Authorization: Bearer &lt;token&gt;</code>. Services use API tokens: resolve tokens reach only the routes consumers call (a person's tokens, group and user search, a group's members, relations), read tokens may query the whole graph, changing groups, memberships or sync sources needs a write token, and an upload token only replaces its one sync source.
-     <code>/v1/manage</code> takes no API token but the ID token of a person signed in at the self-service UI.</p>
+     <code>Authorization: Bearer &lt;token&gt;</code>. Services use API tokens: resolve tokens reach only the routes consumers call (a person's tokens, group and user search, a group's members, relations), read tokens may read every route outside <code>/v1/manage</code>, and an upload token only replaces its one sync source. No API token changes groups or sources.
+     <code>/v1/manage</code> takes no API token but the ID token of a person signed in at the self-service UI; groups and sources are maintained there.</p>
   <p>API specification: <a href="swagger.json">swagger.json</a> (OpenAPI 2.0).</p>
   <footer>v__VERSION__</footer>
 </body>

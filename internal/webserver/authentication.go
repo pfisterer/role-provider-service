@@ -12,9 +12,6 @@ import (
 	"go.uber.org/zap"
 )
 
-// canWriteKey marks a request that authenticated with a WRITE token.
-const canWriteKey = "roleProviderCanWrite"
-
 // uploadSourceKey holds the source name of a request that authenticated with an upload token.
 const uploadSourceKey = "roleProviderUploadSource"
 
@@ -57,19 +54,16 @@ type SourceUploadToken struct {
 	Token  string
 }
 
-// BearerAuthMiddleware validates that the request carries a known API token and
-// records whether it may write.
+// BearerAuthMiddleware validates that the request carries a known API token and narrows what the kind of token may reach.
 //
-// The group graph this service serves IS the authorization source for its
-// consumers — whoever can write it can put themselves into group:root-admin.
-// Consumers only ever read, so they get a read token; the write token stays with
-// the operator who feeds the CSV. An empty write-token list therefore does not
-// fall back to "everyone may write": it means nobody may.
+// The group graph this service serves IS the authorization source for its consumers — whoever can write it can put themselves into group:root-admin. So no API token writes it: groups and sources are changed only under /v1/manage, by people signed in at the self-service UI, and the one write left here is a sync server replacing its own source by upload.
 //
-// A resolve token opens only the routes the consuming services call (resolveRoutes), all of them reads; anything else is refused with 403 naming those routes. It is what a consumer should hold instead of a read token, which reads everything under /v1.
+// A read token reads every route outside /v1/manage; no service holds one any more, it is for operators.
 //
-// An upload token (SourceUploadToken) opens exactly the upload route, and requireWriteOrOwnSource narrows that to its own source. Everything else, reads included, is refused: such a token sits on a sync server outside the cluster, and losing it must neither reveal the graph nor reach beyond the one source it feeds.
-func BearerAuthMiddleware(readTokens, writeTokens, resolveTokens []string, uploadTokens []SourceUploadToken, log *zap.SugaredLogger) gin.HandlerFunc {
+// A resolve token opens only the routes the consuming services call (resolveRoutes), all of them reads; anything else is refused with 403 naming those routes. It is what a consumer should hold instead of a read token.
+//
+// An upload token (SourceUploadToken) opens exactly the upload route, and requireOwnSource narrows that to its own source. Everything else, reads included, is refused: such a token sits on a sync server outside the cluster, and losing it must neither reveal the graph nor reach beyond the one source it feeds.
+func BearerAuthMiddleware(readTokens, resolveTokens []string, uploadTokens []SourceUploadToken, log *zap.SugaredLogger) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		auth := c.GetHeader("Authorization")
 		if auth == "" {
@@ -83,48 +77,31 @@ func BearerAuthMiddleware(readTokens, writeTokens, resolveTokens []string, uploa
 			token = strings.TrimSpace(token[7:])
 		}
 
-		canWrite := setContains(writeTokens, token)
-		if !canWrite && !setContains(readTokens, token) {
-			if setContains(resolveTokens, token) {
-				if !resolveRouteAllowed(c) {
-					log.Warnw("rejected request with a resolve token outside its routes", "remote_addr", c.ClientIP(), "method", c.Request.Method, "path", c.Request.URL.Path)
-					c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": resolveForbiddenMessage()})
-					return
-				}
-				c.Set(canWriteKey, false)
-				c.Next()
+		switch {
+		case setContains(readTokens, token):
+			c.Next()
+		case setContains(resolveTokens, token):
+			if !resolveRouteAllowed(c) {
+				log.Warnw("rejected request with a resolve token outside its routes", "remote_addr", c.ClientIP(), "method", c.Request.Method, "path", c.Request.URL.Path)
+				c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": resolveForbiddenMessage()})
 				return
 			}
-			if source, ok := uploadSourceFor(uploadTokens, token); ok {
-				if c.Request.Method != http.MethodPost || c.FullPath() != uploadRoute {
-					log.Warnw("rejected request with an upload token outside its upload", "remote_addr", c.ClientIP(), "path", c.Request.URL.Path, "source", source)
-					c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": fmt.Sprintf("this API token may only upload to source %q", source)})
-					return
-				}
-				c.Set(canWriteKey, false)
-				c.Set(uploadSourceKey, source)
-				c.Next()
+			c.Next()
+		default:
+			source, ok := uploadSourceFor(uploadTokens, token)
+			if !ok {
+				log.Warnw("rejected request with invalid API token", "remote_addr", c.ClientIP())
+				c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "invalid API token"})
 				return
 			}
-			log.Warnw("rejected request with invalid API token", "remote_addr", c.ClientIP())
-			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "invalid API token"})
-			return
+			if c.Request.Method != http.MethodPost || c.FullPath() != uploadRoute {
+				log.Warnw("rejected request with an upload token outside its upload", "remote_addr", c.ClientIP(), "path", c.Request.URL.Path, "source", source)
+				c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": fmt.Sprintf("this API token may only upload to source %q", source)})
+				return
+			}
+			c.Set(uploadSourceKey, source)
+			c.Next()
 		}
-		c.Set(canWriteKey, canWrite)
-		c.Next()
-	}
-}
-
-// requireWriteToken guards every route that mutates the graph or its sources.
-func requireWriteToken(log *zap.SugaredLogger) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		if canWrite, _ := c.Get(canWriteKey); canWrite != true {
-			log.Warnw("rejected write with a read-only API token",
-				"remote_addr", c.ClientIP(), "path", c.Request.URL.Path)
-			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "this API token may only read"})
-			return
-		}
-		c.Next()
 	}
 }
 

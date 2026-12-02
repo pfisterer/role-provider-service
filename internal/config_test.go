@@ -24,7 +24,6 @@ func TestUnknownDBTypeIsAnError(t *testing.T) {
 
 func TestSourceUploadTokens(t *testing.T) {
 	t.Setenv("API_TOKENS", "read-token")
-	t.Setenv("API_WRITE_TOKENS", "write-token")
 
 	t.Setenv("SOURCE_UPLOAD_TOKENS", "dualis=upload-1, other = upload-2")
 	cfg, err := loadAppConfiguration()
@@ -36,7 +35,7 @@ func TestSourceUploadTokens(t *testing.T) {
 	}
 
 	t.Setenv("API_RESOLVE_TOKENS", "resolve-token")
-	for _, bad := range []string{"dualis", "=upload-1", "dualis=", "dualis=write-token", "dualis=read-token", "dualis=resolve-token", "a=same,b=same"} {
+	for _, bad := range []string{"dualis", "=upload-1", "dualis=", "dualis=read-token", "dualis=resolve-token", "a=same,b=same"} {
 		t.Setenv("SOURCE_UPLOAD_TOKENS", bad)
 		if _, err := loadAppConfiguration(); err == nil || !strings.Contains(err.Error(), "SOURCE_UPLOAD_TOKENS") {
 			t.Errorf("%q: got %v", bad, err)
@@ -44,10 +43,9 @@ func TestSourceUploadTokens(t *testing.T) {
 	}
 }
 
-// A resolve token is read from API_RESOLVE_TOKENS and may not double as a read or write token, which would silently widen it.
+// A resolve token is read from API_RESOLVE_TOKENS and may not double as a read token, which would silently widen it.
 func TestResolveTokens(t *testing.T) {
 	t.Setenv("API_TOKENS", "read-token")
-	t.Setenv("API_WRITE_TOKENS", "write-token")
 
 	t.Setenv("API_RESOLVE_TOKENS", "resolve-1, resolve-2")
 	cfg, err := loadAppConfiguration()
@@ -58,7 +56,7 @@ func TestResolveTokens(t *testing.T) {
 		t.Errorf("got %+v", cfg.APIResolveTokens)
 	}
 
-	for _, bad := range []string{"read-token", "resolve-1,write-token"} {
+	for _, bad := range []string{"read-token", "resolve-1,read-token"} {
 		t.Setenv("API_RESOLVE_TOKENS", bad)
 		if _, err := loadAppConfiguration(); err == nil || !strings.Contains(err.Error(), "API_RESOLVE_TOKENS") {
 			t.Errorf("%q: got %v", bad, err)
@@ -86,5 +84,16 @@ func TestDevAuthUser(t *testing.T) {
 	t.Setenv("OIDC_CLIENT_ID", "ui")
 	if _, err := loadAppConfiguration(); err == nil || !strings.Contains(err.Error(), "DEV_AUTH_USER") {
 		t.Errorf("with OIDC: got %v", err)
+	}
+}
+
+// Write tokens are gone; a deployment that still sets API_WRITE_TOKENS starts anyway, and its value is no token here.
+func TestWriteTokensAreIgnored(t *testing.T) {
+	t.Setenv("API_TOKENS", "read-token")
+	t.Setenv("API_WRITE_TOKENS", "write-token")
+	t.Setenv("SOURCE_UPLOAD_TOKENS", "dualis=write-token")
+	t.Setenv("API_RESOLVE_TOKENS", "write-token-2")
+	if _, err := loadAppConfiguration(); err != nil {
+		t.Errorf("API_WRITE_TOKENS set: %v", err)
 	}
 }

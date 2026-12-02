@@ -122,7 +122,7 @@ c, err := roleclient.NewClientWithResponses(baseURL, roleclient.WithHTTPClient(h
 
 Its versions are tags of the form `client/vX.Y.Z`, independent of the service's `vX.Y.Z`: `go get github.com/pfisterer/role-provider-service/client@v0.1.0` resolves the tag `client/v0.1.0`. When the API changes, `make client` regenerates `client/` from the spec this commit produces (swag → swagger2openapi → oapi-codegen); commit it together with the change, tag `client/vX.Y.Z` (a new field or operation is a minor version, anything a consumer has to adapt to is a major one) and push the tag, then bump the consumers. The CI job `go-client` fails when `client/` does not match the spec, and builds, tests and scans the module on its own. The TypeScript client is `make ts-client`.
 
-Authentication is by bearer token on everything under `/v1` (only `/`, `/swagger.json`, `/healthz` and `/readyz` are open; `/v1/manage` takes no API token but the ID token of a person signed in at the self-service UI, and API tokens get `401` there), with reads and writes separated: a token from `API_TOKENS` may read, a token from `API_WRITE_TOKENS` may also write, and a read token on a write operation gets `403`. The write list has no fallback — left empty, nobody can write — because whoever writes the group graph writes authorization for every consumer. A read token reads everything under `/v1`, sync sources and their logs and how each group is maintained included; consumers should get a resolve token instead (`API_RESOLVE_TOKENS`), which reaches exactly the routes the consuming services call and answers `403` with that list everywhere else:
+Authentication is by bearer token on everything under `/v1` (only `/`, `/swagger.json`, `/healthz` and `/readyz` are open; `/v1/manage` takes no API token but the ID token of a person signed in at the self-service UI, and API tokens get `401` there), and no API token writes the graph: whoever writes it writes authorization for every consumer, so groups and sources change only under `/v1/manage`, by people signed in, and the one write left for an API token is a sync server's upload into its own source. Write tokens (`API_WRITE_TOKENS`) are gone since 0.14.0; a deployment that still sets the variable starts, with a warning that it can go. A token from `API_TOKENS` reads every route outside `/v1/manage`; consumers should get a resolve token instead (`API_RESOLVE_TOKENS`), which reaches exactly the routes the consuming services call and answers `403` with that list everywhere else:
 
 | Route | Called by |
 |---|---|
@@ -132,7 +132,7 @@ Authentication is by bearer token on everything under `/v1` (only `/`, `/swagger
 | `GET /v1/groups/{token}/members` | openstack-management-api (Keystone group reconciler), notifications (recipients given as groups) |
 | `GET /v1/relations` | openstack-management-api |
 
-A resolve token that is also a read or write token refuses the start, since it would silently be the wider one; read and write tokens work as before. A sync server outside the cluster gets an upload token instead (`SOURCE_UPLOAD_TOKENS`, `<source>=<token>`): it may upload to that one source and nothing else, not even read, so losing it neither reveals the graph nor reaches beyond the groups that source owns.
+A resolve token that is also a read token refuses the start, since it would silently be the wider one. A sync server outside the cluster gets an upload token instead (`SOURCE_UPLOAD_TOKENS`, `<source>=<token>`): it may upload to that one source and nothing else, not even read, so losing it neither reveals the graph nor reaches beyond the groups that source owns.
 
 ## Running it locally
 
@@ -164,8 +164,7 @@ DEV_AUTH_USER=root.admin@uni.example ADMIN_TOKENS=group:root_uni GROUP_RELATIONS
 |---|---|---|
 | `API_MODE` | `production` | `development` enables debug logging (including response bodies), disables HTTP caching and additionally allows loopback CORS origins |
 | `API_BIND` | `:8085` | Listen address |
-| `API_TOKENS` | — (required) | Comma-separated bearer tokens allowed to read |
-| `API_WRITE_TOKENS` | — | Comma-separated bearer tokens allowed to write; empty means nobody can write |
+| `API_TOKENS` | — (required) | Comma-separated bearer tokens allowed to read every route outside `/v1/manage`; for operators (services get resolve tokens) |
 | `API_RESOLVE_TOKENS` | — | Comma-separated bearer tokens allowed only the routes consumers call (tokens, group and user search, a group's members, relations); see API |
 | `SOURCE_UPLOAD_TOKENS` | — | Comma-separated `<source>=<token>` pairs; each token may only upload to the source of that name |
 | `CORS_ALLOWED_ORIGINS` | — | Exact origins allowed for browser access; empty allows none |
@@ -204,7 +203,7 @@ Who calls what, and with which token, in the DHBW Cloud deployment (dhbw-deploym
 | Signavio Auth Helper (another cluster) | from outside, through the ingress | resolve | a person's tokens |
 | Dualis sync server | from outside, through the ingress | upload token of the source `dualis` | `POST /v1/sync/sources/{id}/upload` |
 
-The read token (`API_TOKENS`, required) is held by no service any more; it is for operators, e.g. to read a sync source's log. The write token is for operators only.
+The read token (`API_TOKENS`, required) is held by no service any more; it is for operators. A sync source's log and status are in the self-service UI (`/v1/manage/sources`, admins).
 
 Keep the service **internal to the cluster** where possible, because it answers questions about people. The chart creates an Ingress by default, for path `/` and therefore every route; `ingress.enabled: false` turns it off. Where callers outside the cluster need it, the DHBW Cloud does not use that Ingress but a Traefik IngressRoute of its own (dhbw-deployment, `templates/ingress/`) behind an IP allowlist that opens exactly `GET /v1/users/{email}/tokens` and `POST /v1/sync/sources/{id}/upload`; everything else on that host is a `404` from Traefik, a request from an address outside the allowlist a `403`, an unknown token a `401` from this service.
 
@@ -212,7 +211,7 @@ Keep the service **internal to the cluster** where possible, because it answers 
 
 **Normally deployed as part of [cloud-self-service](https://github.com/pfisterer/cloud-self-service)**, the umbrella chart that composes this service with the other three and pins it by version — and a pinned chart version pins its `appVersion`, which pins the image tag. Installing this chart on its own works, but then nothing keeps it in step with the services it talks to.
 
-A Helm chart lives in [`helm-chart/`](helm-chart) (deployment, service, optional ingress and secret, with a `values.schema.json` that fails a bad values file at install time instead of at runtime). Instead of letting the chart create the secret, `roleProviderService.existingSecret` can name one that provides the keys `db-connection-string`, `api-tokens`, optionally `api-write-tokens`, `api-resolve-tokens` (values `api.resolveTokens`) and `source-upload-tokens` and, with the Keycloak source enabled, `keycloak-client-secret`. Images go to `ghcr.io/pfisterer/role-provider-service`; `X.Y.Z-test.N` is the staging channel, plain semver production.
+A Helm chart lives in [`helm-chart/`](helm-chart) (deployment, service, optional ingress and secret, with a `values.schema.json` that fails a bad values file at install time instead of at runtime). Instead of letting the chart create the secret, `roleProviderService.existingSecret` can name one that provides the keys `db-connection-string`, `api-tokens`, optionally `api-resolve-tokens` (values `api.resolveTokens`) and `source-upload-tokens` and, with the Keycloak source enabled, `keycloak-client-secret`. Images go to `ghcr.io/pfisterer/role-provider-service`; `X.Y.Z-test.N` is the staging channel, plain semver production.
 
 The chart is published as an OCI artifact on every push to `main` whose version is not published yet — neither a chart nor an image version is ever overwritten. Stable versions additionally get a Git tag and a GitHub release.
 

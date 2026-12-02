@@ -134,7 +134,7 @@ type Change struct {
 	ID      uuid.UUID `json:"id"`
 	GroupID string    `json:"group_id"`
 	At      time.Time `json:"at"`
-	// Actor is who made the change: a person's identity, "api-token" for a service with a write token, or "system" for what the service did at startup.
+	// Actor is who made the change: a person's identity, "api-token" in entries from before 0.14.0, when a write token could change groups, or "system" for what the service did at startup.
 	Actor string `json:"actor"`
 	// OnBehalfOf is the person an admin acted for (X-Act-As); empty otherwise.
 	OnBehalfOf string     `json:"on_behalf_of,omitempty"`

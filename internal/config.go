@@ -27,13 +27,9 @@ type AppConfiguration struct {
 	// APITokens are the READ-ONLY Bearer tokens: they may query the graph but
 	// not change it. Consumers (openstack-management-api, …) get one of these.
 	APITokens []string `json:"api_tokens"`
-	// APIWriteTokens may additionally create/modify groups, memberships and sync
-	// sources. Empty means no token can write — writing the group graph means
-	// writing authorization for every consumer, so it is opt-in, not a fallback.
-	APIWriteTokens []string `json:"api_write_tokens"`
 	// APIResolveTokens may call only the read routes the consuming services need — a person's tokens, group and user search, a group's members, the relations — and nothing else (API_RESOLVE_TOKENS). A consumer holding one cannot read sync sources, their logs or how groups are maintained.
 	APIResolveTokens []string `json:"api_resolve_tokens"`
-	// SourceUploadTokens each let their holder upload to one sync source and do nothing else (SOURCE_UPLOAD_TOKENS, "<source>=<token>,…"), for a sync server outside the cluster that should not hold a write token.
+	// SourceUploadTokens each let their holder upload to one sync source and do nothing else (SOURCE_UPLOAD_TOKENS, "<source>=<token>,…"), for a sync server outside the cluster: it may neither read the graph nor reach another source.
 	SourceUploadTokens []webserver.SourceUploadToken `json:"-"`
 	// CORSAllowedOrigins lists the exact browser origins allowed to call this
 	// API cross-origin. Empty (the default) allows none, which is correct here:
@@ -112,7 +108,6 @@ func loadAppConfiguration() (AppConfiguration, error) {
 		GinBindString:            envconf.String("API_BIND", ":8085"),
 		DevMode:                  envconf.String("API_MODE", "production") == "development",
 		APITokens:                tokens,
-		APIWriteTokens:           envconf.StringSlice("API_WRITE_TOKENS", nil),
 		APIResolveTokens:         envconf.StringSlice("API_RESOLVE_TOKENS", nil),
 		CORSAllowedOrigins:       envconf.StringSlice("CORS_ALLOWED_ORIGINS", nil),
 		ServiceTimeoutSeconds:    envconf.Int("SERVICE_TIMEOUT_SECONDS", 30),
@@ -137,13 +132,13 @@ func loadAppConfiguration() (AppConfiguration, error) {
 		AdminTokens: envconf.StringSlice("ADMIN_TOKENS", nil),
 		DevAuthUser: common.NormalizeID(envconf.String("DEV_AUTH_USER", "")),
 	}
-	// A resolve token that is also a read or write token would silently be the wider one, so the narrowing it is configured for would not hold.
+	// A resolve token that is also a read token would silently be the wider one, so the narrowing it is configured for would not hold.
 	for _, t := range cfg.APIResolveTokens {
-		if slices.Contains(cfg.APITokens, t) || slices.Contains(cfg.APIWriteTokens, t) {
-			return AppConfiguration{}, fmt.Errorf("API_RESOLVE_TOKENS: a resolve token is also a read or write token")
+		if slices.Contains(cfg.APITokens, t) {
+			return AppConfiguration{}, fmt.Errorf("API_RESOLVE_TOKENS: a resolve token is also a read token")
 		}
 	}
-	uploadTokens, err := parseSourceUploadTokens(envconf.StringSlice("SOURCE_UPLOAD_TOKENS", nil), cfg.APITokens, cfg.APIWriteTokens, cfg.APIResolveTokens)
+	uploadTokens, err := parseSourceUploadTokens(envconf.StringSlice("SOURCE_UPLOAD_TOKENS", nil), cfg.APITokens, cfg.APIResolveTokens)
 	if err != nil {
 		return AppConfiguration{}, fmt.Errorf("SOURCE_UPLOAD_TOKENS: %w", err)
 	}
@@ -173,7 +168,7 @@ func loadAppConfiguration() (AppConfiguration, error) {
 	return cfg, nil
 }
 
-// parseSourceUploadTokens reads "<source>=<token>" entries. A token that is also a read, write or resolve token would be both at once, and one shared by two sources would open both, so either is refused.
+// parseSourceUploadTokens reads "<source>=<token>" entries. A token that is also a read or resolve token would be both at once, and one shared by two sources would open both, so either is refused.
 func parseSourceUploadTokens(entries []string, otherTokens ...[]string) ([]webserver.SourceUploadToken, error) {
 	other := map[string]bool{}
 	for _, set := range otherTokens {
@@ -190,7 +185,7 @@ func parseSourceUploadTokens(entries []string, otherTokens ...[]string) ([]webse
 			return nil, fmt.Errorf("entry %d is not <source>=<token>", len(out)+1)
 		}
 		if other[token] {
-			return nil, fmt.Errorf("the token for source %q is also a read, write or resolve token", source)
+			return nil, fmt.Errorf("the token for source %q is also a read or resolve token", source)
 		}
 		if seen[token] {
 			return nil, fmt.Errorf("the token for source %q is used for another source too", source)

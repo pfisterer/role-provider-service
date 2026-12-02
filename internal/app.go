@@ -32,6 +32,10 @@ func RunApplication() {
 	_, log := logging.Init(cfg.DevMode)
 	defer log.Sync() //nolint:errcheck
 	log.Info("Starting role-provider-service")
+	// Write tokens are gone (groups and sources change under /v1/manage only). A deployment that still sets the variable starts anyway, so removing it from the secret can follow the rollout in any order; the warning says it can go.
+	if os.Getenv("API_WRITE_TOKENS") != "" {
+		log.Warn("API_WRITE_TOKENS is set but no longer used: nothing under /v1 writes with an API token any more; remove it from the deployment")
+	}
 
 	// Storage.
 	var store storage.Store
@@ -160,7 +164,6 @@ func RunApplication() {
 		DevMode:            cfg.DevMode,
 		Log:                log,
 		APITokens:          cfg.APITokens,
-		APIWriteTokens:     cfg.APIWriteTokens,
 		APIResolveTokens:   cfg.APIResolveTokens,
 		SourceUploadTokens: cfg.SourceUploadTokens,
 		GroupSvc:           groupSvc,
