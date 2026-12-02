@@ -46,17 +46,18 @@ func newManageServer(t *testing.T) testServer {
 	relations, _ := common.NewRelations([]string{"dozent"})
 	engine := syncp.NewEngine(store, relations, log)
 	router, err := SetupRouter(SetupConfig{
-		Log:              log,
-		APITokens:        []string{readToken},
-		APIWriteTokens:   []string{writeToken},
-		GroupSvc:         groupmgmt.NewService(store, nil, relations, local.ID, 5*time.Second, log),
-		Store:            store,
-		SyncEngine:       engine,
-		Scheduler:        syncp.NewScheduler(engine, store, log),
-		MaxResponseLimit: 50,
-		Verifier:         fakeVerifier{},
-		AdminTokens:      []string{"group:root-admin"},
-		LocalSourceName:  "ZWR",
+		Log:                log,
+		APITokens:          []string{readToken},
+		APIWriteTokens:     []string{writeToken},
+		SourceUploadTokens: []SourceUploadToken{{Source: "dualis", Token: uploadToken}},
+		GroupSvc:           groupmgmt.NewService(store, nil, relations, local.ID, 5*time.Second, log),
+		Store:              store,
+		SyncEngine:         engine,
+		Scheduler:          syncp.NewScheduler(engine, store, log),
+		MaxResponseLimit:   50,
+		Verifier:           fakeVerifier{},
+		AdminTokens:        []string{"group:root-admin"},
+		LocalSourceName:    "ZWR",
 	})
 	if err != nil {
 		t.Fatal(err)

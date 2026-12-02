@@ -98,6 +98,25 @@ func ParseLDIF(r io.Reader, dnEmailRegexp, groupRelationRegexp string) ([]common
 	return tuples, descriptions, nil
 }
 
+// CheckRegexps validates the regexps of a source before it is stored, the way ParseLDIF will compile them, so a mistake is a 400 when the source is saved instead of a failed sync later. An LDIF source needs dnEmailRegexp with a capture group; a CSV source uses neither, so they must stay empty there.
+func CheckRegexps(sourceType, dnEmailRegexp, groupRelationRegexp string) error {
+	if sourceType != common.SourceTypeLDIF {
+		if dnEmailRegexp != "" || groupRelationRegexp != "" {
+			return fmt.Errorf("dn_email_regexp and group_relation_regexp apply to LDIF sources only")
+		}
+		return nil
+	}
+	re, err := regexp.Compile(dnEmailRegexp)
+	if err != nil {
+		return fmt.Errorf("invalid dn_email_regexp %q: %w", dnEmailRegexp, err)
+	}
+	if re.NumSubexp() < 1 {
+		return fmt.Errorf("dn_email_regexp %q must contain at least one capture group", dnEmailRegexp)
+	}
+	_, err = compileGroupRelationRegexp(groupRelationRegexp)
+	return err
+}
+
 // compileGroupRelationRegexp compiles the optional CN→relation mapping and
 // checks it names both captures; "" means no mapping.
 func compileGroupRelationRegexp(expr string) (*regexp.Regexp, error) {

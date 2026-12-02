@@ -106,6 +106,7 @@ func SetupRouter(cfg SetupConfig) (*gin.Engine, error) {
 			manage.Use(accessLoggingMiddleware(cfg.Log))
 		}
 		registerManageRoutes(manage, cfg.GroupSvc, cfg.LocalSourceName, cfg.MaxResponseLimit)
+		registerManageSourceRoutes(manage, cfg.GroupSvc, cfg.Store, cfg.SyncEngine, cfg.Scheduler)
 	}
 
 	// CORS.

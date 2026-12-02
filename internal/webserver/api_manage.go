@@ -13,7 +13,6 @@ import (
 func registerManageRoutes(rg *gin.RouterGroup, svc *groupmgmt.Service, sourceName string, maxLimit int) {
 	rg.GET("/me", manageMe(svc, sourceName))
 	rg.GET("/principals", manageSearchPrincipals(svc, maxLimit))
-	rg.GET("/sources", manageListSources(svc))
 	g := rg.Group("/groups")
 	g.GET("", manageListGroups(svc))
 	g.POST("", manageCreateGroup(svc))
@@ -157,29 +156,6 @@ func manageListGroups(svc *groupmgmt.Service) gin.HandlerFunc {
 			return
 		}
 		c.JSON(http.StatusOK, page)
-	}
-}
-
-// manageListSources godoc
-//
-//	@Summary		Every source
-//	@Description	The sources with their number of groups and last sync, the local one first: its groups are maintained here, the others are read-only copies of their sync. Admins only.
-//	@Tags			manage
-//	@Produce		json
-//	@Security		Bearer
-//	@Success		200	{array}		groupmgmt.SourceSummary
-//	@Failure		401	{object}	map[string]any	"Not signed in"
-//	@Failure		403	{object}	map[string]any	"Not an admin"
-//	@ID				manageListSources
-//	@Router			/v1/manage/sources [get]
-func manageListSources(svc *groupmgmt.Service) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		sources, err := svc.Sources(c.Request.Context(), callerOf(c))
-		if err != nil {
-			respondError(c, err)
-			return
-		}
-		c.JSON(http.StatusOK, sources)
 	}
 }
 

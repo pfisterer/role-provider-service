@@ -189,14 +189,31 @@ type GroupmgmtPrincipals struct {
 
 // GroupmgmtSourceSummary defines model for groupmgmt.SourceSummary.
 type GroupmgmtSourceSummary struct {
-	Groups         *int    `json:"groups,omitempty"`
+	CreatedAt *string `json:"created_at,omitempty"`
+
+	// DnEmailRegexp DNEmailRegexp (LDIF) extracts the address from a member DN.
+	DnEmailRegexp *string `json:"dn_email_regexp,omitempty"`
+
+	// GroupRelationRegexp GroupRelationRegexp (LDIF) maps a group CN onto a relation of another group.
+	GroupRelationRegexp *string `json:"group_relation_regexp,omitempty"`
+	Groups              *int    `json:"groups,omitempty"`
+
+	// Id ID names the source in the source routes under /v1/manage/sources and in the upload route.
+	Id             *string `json:"id,omitempty"`
 	LastSyncStatus *string `json:"last_sync_status,omitempty"`
 	LastSyncedAt   *string `json:"last_synced_at,omitempty"`
 
 	// Local Local: groups of this source are maintained here; the others come from their sync.
 	Local *bool   `json:"local,omitempty"`
 	Name  *string `json:"name,omitempty"`
-	Type  *string `json:"type,omitempty"`
+
+	// ReservedNames ReservedNames are globs of the group ids only this source may create; always a list, empty when there are none.
+	ReservedNames *[]string `json:"reserved_names,omitempty"`
+
+	// Schedule Schedule is the cron schedule of a source that reads its data itself (the keycloak source); CSV and LDIF sources sync by upload only.
+	Schedule  *string `json:"schedule,omitempty"`
+	Type      *string `json:"type,omitempty"`
+	UpdatedAt *string `json:"updated_at,omitempty"`
 }
 
 // WebserverAddManagerRequest defines model for webserver.addManagerRequest.
@@ -258,6 +275,24 @@ type WebserverCreateSourceRequest struct {
 	Type          string    `json:"type"`
 }
 
+// WebserverManageCreateSourceRequest defines model for webserver.manageCreateSourceRequest.
+type WebserverManageCreateSourceRequest struct {
+	// DnEmailRegexp DNEmailRegexp (LDIF only, required there) extracts the address from a member DN; its first capture group is the address.
+	DnEmailRegexp *string `json:"dn_email_regexp,omitempty"`
+
+	// GroupRelationRegexp GroupRelationRegexp (LDIF only, optional) maps a group CN onto a relation of another group via the named captures "group" and "relation".
+	GroupRelationRegexp *string `json:"group_relation_regexp,omitempty"`
+
+	// Name Name of the source, shown next to its groups; also the key of its upload token in the deployment (SOURCE_UPLOAD_TOKENS).
+	Name string `json:"name"`
+
+	// ReservedNames ReservedNames are globs of the group ids only this source may create ("*" for any run of characters).
+	ReservedNames *[]string `json:"reserved_names,omitempty"`
+
+	// Type Type is "csv" or "ldif"; the keycloak and the local source come from the configuration.
+	Type string `json:"type"`
+}
+
 // WebserverManageMeResponse defines model for webserver.manageMeResponse.
 type WebserverManageMeResponse struct {
 	// ActingAs ActingAs is the person acted for (X-Act-As); empty otherwise.
@@ -283,6 +318,21 @@ type WebserverManageMeResponse struct {
 
 	// ViewsAny ViewsAny: the caller is a viewer of at least one group, so the section has groups to show them read-only even where they maintain none.
 	ViewsAny *bool `json:"views_any,omitempty"`
+}
+
+// WebserverManageUpdateSourceRequest defines model for webserver.manageUpdateSourceRequest.
+type WebserverManageUpdateSourceRequest struct {
+	// DnEmailRegexp DNEmailRegexp (LDIF only, required there) extracts the address from a member DN.
+	DnEmailRegexp *string `json:"dn_email_regexp,omitempty"`
+
+	// GroupRelationRegexp GroupRelationRegexp (LDIF only, optional) maps a group CN onto a relation of another group.
+	GroupRelationRegexp *string `json:"group_relation_regexp,omitempty"`
+
+	// Name Name of the source. Renaming a source that has an upload token needs the deployment's SOURCE_UPLOAD_TOKENS changed too, as the token is issued for the name.
+	Name string `json:"name"`
+
+	// ReservedNames ReservedNames replace the source's reserved names; empty or missing clears them.
+	ReservedNames *[]string `json:"reserved_names,omitempty"`
 }
 
 // WebserverStatsResponse defines model for webserver.statsResponse.
@@ -396,6 +446,12 @@ type ManageSearchPrincipalsParams struct {
 	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
+// ManageSourceLogParams defines parameters for ManageSourceLog.
+type ManageSourceLogParams struct {
+	// Limit Maximum entries (at most 100)
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
 // UploadAndSyncMultipartBody defines parameters for UploadAndSync.
 type UploadAndSyncMultipartBody struct {
 	// File CSV or LDIF file to sync
@@ -437,6 +493,12 @@ type ManageAddMemberJSONRequestBody = WebserverAddMemberRequest
 
 // ManageAddViewerJSONRequestBody defines body for ManageAddViewer for application/json ContentType.
 type ManageAddViewerJSONRequestBody = WebserverAddViewerRequest
+
+// ManageCreateSourceJSONRequestBody defines body for ManageCreateSource for application/json ContentType.
+type ManageCreateSourceJSONRequestBody = WebserverManageCreateSourceRequest
+
+// ManageUpdateSourceJSONRequestBody defines body for ManageUpdateSource for application/json ContentType.
+type ManageUpdateSourceJSONRequestBody = WebserverManageUpdateSourceRequest
 
 // CreateSyncSourceJSONRequestBody defines body for CreateSyncSource for application/json ContentType.
 type CreateSyncSourceJSONRequestBody = WebserverCreateSourceRequest
@@ -618,6 +680,28 @@ type ClientInterface interface {
 
 	// ManageListSources request
 	ManageListSources(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ManageCreateSourceWithBody request with any body
+	ManageCreateSourceWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	ManageCreateSource(ctx context.Context, body ManageCreateSourceJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ManageDeleteSource request
+	ManageDeleteSource(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ManageGetSource request
+	ManageGetSource(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ManageUpdateSourceWithBody request with any body
+	ManageUpdateSourceWithBody(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	ManageUpdateSource(ctx context.Context, id string, body ManageUpdateSourceJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ManageSourceLog request
+	ManageSourceLog(ctx context.Context, id string, params *ManageSourceLogParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ManageSyncSource request
+	ManageSyncSource(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListRelations request
 	ListRelations(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -1079,6 +1163,102 @@ func (c *Client) ManageSearchPrincipals(ctx context.Context, params *ManageSearc
 
 func (c *Client) ManageListSources(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewManageListSourcesRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ManageCreateSourceWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewManageCreateSourceRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ManageCreateSource(ctx context.Context, body ManageCreateSourceJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewManageCreateSourceRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ManageDeleteSource(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewManageDeleteSourceRequest(c.Server, id)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ManageGetSource(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewManageGetSourceRequest(c.Server, id)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ManageUpdateSourceWithBody(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewManageUpdateSourceRequestWithBody(c.Server, id, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ManageUpdateSource(ctx context.Context, id string, body ManageUpdateSourceJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewManageUpdateSourceRequest(c.Server, id, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ManageSourceLog(ctx context.Context, id string, params *ManageSourceLogParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewManageSourceLogRequest(c.Server, id, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ManageSyncSource(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewManageSyncSourceRequest(c.Server, id)
 	if err != nil {
 		return nil, err
 	}
@@ -2570,6 +2750,251 @@ func NewManageListSourcesRequest(server string) (*http.Request, error) {
 	return req, nil
 }
 
+// NewManageCreateSourceRequest calls the generic ManageCreateSource builder with application/json body
+func NewManageCreateSourceRequest(server string, body ManageCreateSourceJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewManageCreateSourceRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewManageCreateSourceRequestWithBody generates requests for ManageCreateSource with any type of body
+func NewManageCreateSourceRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/manage/sources")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewManageDeleteSourceRequest generates requests for ManageDeleteSource
+func NewManageDeleteSourceRequest(server string, id string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/manage/sources/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("DELETE", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewManageGetSourceRequest generates requests for ManageGetSource
+func NewManageGetSourceRequest(server string, id string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/manage/sources/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewManageUpdateSourceRequest calls the generic ManageUpdateSource builder with application/json body
+func NewManageUpdateSourceRequest(server string, id string, body ManageUpdateSourceJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewManageUpdateSourceRequestWithBody(server, id, "application/json", bodyReader)
+}
+
+// NewManageUpdateSourceRequestWithBody generates requests for ManageUpdateSource with any type of body
+func NewManageUpdateSourceRequestWithBody(server string, id string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/manage/sources/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("PUT", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewManageSourceLogRequest generates requests for ManageSourceLog
+func NewManageSourceLogRequest(server string, id string, params *ManageSourceLogParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/manage/sources/%s/log", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewManageSyncSourceRequest generates requests for ManageSyncSource
+func NewManageSyncSourceRequest(server string, id string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/manage/sources/%s/sync", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewListRelationsRequest generates requests for ListRelations
 func NewListRelationsRequest(server string) (*http.Request, error) {
 	var err error
@@ -3123,6 +3548,28 @@ type ClientWithResponsesInterface interface {
 
 	// ManageListSourcesWithResponse request
 	ManageListSourcesWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ManageListSourcesResponse, error)
+
+	// ManageCreateSourceWithBodyWithResponse request with any body
+	ManageCreateSourceWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ManageCreateSourceResponse, error)
+
+	ManageCreateSourceWithResponse(ctx context.Context, body ManageCreateSourceJSONRequestBody, reqEditors ...RequestEditorFn) (*ManageCreateSourceResponse, error)
+
+	// ManageDeleteSourceWithResponse request
+	ManageDeleteSourceWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*ManageDeleteSourceResponse, error)
+
+	// ManageGetSourceWithResponse request
+	ManageGetSourceWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*ManageGetSourceResponse, error)
+
+	// ManageUpdateSourceWithBodyWithResponse request with any body
+	ManageUpdateSourceWithBodyWithResponse(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ManageUpdateSourceResponse, error)
+
+	ManageUpdateSourceWithResponse(ctx context.Context, id string, body ManageUpdateSourceJSONRequestBody, reqEditors ...RequestEditorFn) (*ManageUpdateSourceResponse, error)
+
+	// ManageSourceLogWithResponse request
+	ManageSourceLogWithResponse(ctx context.Context, id string, params *ManageSourceLogParams, reqEditors ...RequestEditorFn) (*ManageSourceLogResponse, error)
+
+	// ManageSyncSourceWithResponse request
+	ManageSyncSourceWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*ManageSyncSourceResponse, error)
 
 	// ListRelationsWithResponse request
 	ListRelationsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListRelationsResponse, error)
@@ -3781,6 +4228,154 @@ func (r ManageListSourcesResponse) StatusCode() int {
 	return 0
 }
 
+type ManageCreateSourceResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON201      *GroupmgmtSourceSummary
+	JSON400      *map[string]interface{}
+	JSON403      *map[string]interface{}
+	JSON409      *map[string]interface{}
+}
+
+// Status returns HTTPResponse.Status
+func (r ManageCreateSourceResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ManageCreateSourceResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ManageDeleteSourceResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+}
+
+// Status returns HTTPResponse.Status
+func (r ManageDeleteSourceResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ManageDeleteSourceResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ManageGetSourceResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *GroupmgmtSourceSummary
+	JSON400      *map[string]interface{}
+	JSON403      *map[string]interface{}
+	JSON404      *map[string]interface{}
+}
+
+// Status returns HTTPResponse.Status
+func (r ManageGetSourceResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ManageGetSourceResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ManageUpdateSourceResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *GroupmgmtSourceSummary
+	JSON400      *map[string]interface{}
+	JSON403      *map[string]interface{}
+	JSON404      *map[string]interface{}
+	JSON409      *map[string]interface{}
+}
+
+// Status returns HTTPResponse.Status
+func (r ManageUpdateSourceResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ManageUpdateSourceResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ManageSourceLogResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *[]CommonSyncLog
+	JSON400      *map[string]interface{}
+	JSON403      *map[string]interface{}
+	JSON404      *map[string]interface{}
+}
+
+// Status returns HTTPResponse.Status
+func (r ManageSourceLogResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ManageSourceLogResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ManageSyncSourceResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *GroupmgmtSourceSummary
+	JSON400      *map[string]interface{}
+	JSON403      *map[string]interface{}
+	JSON404      *map[string]interface{}
+	JSON422      *map[string]interface{}
+}
+
+// Status returns HTTPResponse.Status
+func (r ManageSyncSourceResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ManageSyncSourceResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
 type ListRelationsResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -4365,6 +4960,76 @@ func (c *ClientWithResponses) ManageListSourcesWithResponse(ctx context.Context,
 		return nil, err
 	}
 	return ParseManageListSourcesResponse(rsp)
+}
+
+// ManageCreateSourceWithBodyWithResponse request with arbitrary body returning *ManageCreateSourceResponse
+func (c *ClientWithResponses) ManageCreateSourceWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ManageCreateSourceResponse, error) {
+	rsp, err := c.ManageCreateSourceWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseManageCreateSourceResponse(rsp)
+}
+
+func (c *ClientWithResponses) ManageCreateSourceWithResponse(ctx context.Context, body ManageCreateSourceJSONRequestBody, reqEditors ...RequestEditorFn) (*ManageCreateSourceResponse, error) {
+	rsp, err := c.ManageCreateSource(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseManageCreateSourceResponse(rsp)
+}
+
+// ManageDeleteSourceWithResponse request returning *ManageDeleteSourceResponse
+func (c *ClientWithResponses) ManageDeleteSourceWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*ManageDeleteSourceResponse, error) {
+	rsp, err := c.ManageDeleteSource(ctx, id, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseManageDeleteSourceResponse(rsp)
+}
+
+// ManageGetSourceWithResponse request returning *ManageGetSourceResponse
+func (c *ClientWithResponses) ManageGetSourceWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*ManageGetSourceResponse, error) {
+	rsp, err := c.ManageGetSource(ctx, id, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseManageGetSourceResponse(rsp)
+}
+
+// ManageUpdateSourceWithBodyWithResponse request with arbitrary body returning *ManageUpdateSourceResponse
+func (c *ClientWithResponses) ManageUpdateSourceWithBodyWithResponse(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ManageUpdateSourceResponse, error) {
+	rsp, err := c.ManageUpdateSourceWithBody(ctx, id, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseManageUpdateSourceResponse(rsp)
+}
+
+func (c *ClientWithResponses) ManageUpdateSourceWithResponse(ctx context.Context, id string, body ManageUpdateSourceJSONRequestBody, reqEditors ...RequestEditorFn) (*ManageUpdateSourceResponse, error) {
+	rsp, err := c.ManageUpdateSource(ctx, id, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseManageUpdateSourceResponse(rsp)
+}
+
+// ManageSourceLogWithResponse request returning *ManageSourceLogResponse
+func (c *ClientWithResponses) ManageSourceLogWithResponse(ctx context.Context, id string, params *ManageSourceLogParams, reqEditors ...RequestEditorFn) (*ManageSourceLogResponse, error) {
+	rsp, err := c.ManageSourceLog(ctx, id, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseManageSourceLogResponse(rsp)
+}
+
+// ManageSyncSourceWithResponse request returning *ManageSyncSourceResponse
+func (c *ClientWithResponses) ManageSyncSourceWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*ManageSyncSourceResponse, error) {
+	rsp, err := c.ManageSyncSource(ctx, id, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseManageSyncSourceResponse(rsp)
 }
 
 // ListRelationsWithResponse request returning *ListRelationsResponse
@@ -5320,6 +5985,271 @@ func ParseManageListSourcesResponse(rsp *http.Response) (*ManageListSourcesRespo
 			return nil, err
 		}
 		response.JSON403 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseManageCreateSourceResponse parses an HTTP response from a ManageCreateSourceWithResponse call
+func ParseManageCreateSourceResponse(rsp *http.Response) (*ManageCreateSourceResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ManageCreateSourceResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest GroupmgmtSourceSummary
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest map[string]interface{}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest map[string]interface{}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest map[string]interface{}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseManageDeleteSourceResponse parses an HTTP response from a ManageDeleteSourceWithResponse call
+func ParseManageDeleteSourceResponse(rsp *http.Response) (*ManageDeleteSourceResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ManageDeleteSourceResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	return response, nil
+}
+
+// ParseManageGetSourceResponse parses an HTTP response from a ManageGetSourceWithResponse call
+func ParseManageGetSourceResponse(rsp *http.Response) (*ManageGetSourceResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ManageGetSourceResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest GroupmgmtSourceSummary
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest map[string]interface{}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest map[string]interface{}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest map[string]interface{}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseManageUpdateSourceResponse parses an HTTP response from a ManageUpdateSourceWithResponse call
+func ParseManageUpdateSourceResponse(rsp *http.Response) (*ManageUpdateSourceResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ManageUpdateSourceResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest GroupmgmtSourceSummary
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest map[string]interface{}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest map[string]interface{}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest map[string]interface{}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest map[string]interface{}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseManageSourceLogResponse parses an HTTP response from a ManageSourceLogWithResponse call
+func ParseManageSourceLogResponse(rsp *http.Response) (*ManageSourceLogResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ManageSourceLogResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest []CommonSyncLog
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest map[string]interface{}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest map[string]interface{}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest map[string]interface{}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseManageSyncSourceResponse parses an HTTP response from a ManageSyncSourceWithResponse call
+func ParseManageSyncSourceResponse(rsp *http.Response) (*ManageSyncSourceResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ManageSyncSourceResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest GroupmgmtSourceSummary
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest map[string]interface{}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest map[string]interface{}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest map[string]interface{}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest map[string]interface{}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
 
 	}
 

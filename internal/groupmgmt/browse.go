@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/pfisterer/role-provider-service/internal/common"
 )
 
@@ -203,13 +204,25 @@ func (s *Service) search(ctx context.Context, query string) ([]common.Group, err
 
 // SourceSummary is a source as the group pages show it: the local one first, the sync sources read-only.
 type SourceSummary struct {
-	Name string `json:"name"`
-	Type string `json:"type"`
+	// ID names the source in the source routes under /v1/manage/sources and in the upload route.
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+	Type string    `json:"type"`
 	// Local: groups of this source are maintained here; the others come from their sync.
 	Local          bool       `json:"local"`
 	Groups         int        `json:"groups"`
 	LastSyncedAt   *time.Time `json:"last_synced_at,omitempty"`
 	LastSyncStatus string     `json:"last_sync_status,omitempty"`
+	// Schedule is the cron schedule of a source that reads its data itself (the keycloak source); CSV and LDIF sources sync by upload only.
+	Schedule string `json:"schedule,omitempty"`
+	// DNEmailRegexp (LDIF) extracts the address from a member DN.
+	DNEmailRegexp string `json:"dn_email_regexp,omitempty"`
+	// GroupRelationRegexp (LDIF) maps a group CN onto a relation of another group.
+	GroupRelationRegexp string `json:"group_relation_regexp,omitempty"`
+	// ReservedNames are globs of the group ids only this source may create; always a list, empty when there are none.
+	ReservedNames []string  `json:"reserved_names"`
+	CreatedAt     time.Time `json:"created_at"`
+	UpdatedAt     time.Time `json:"updated_at"`
 }
 
 // Sources lists every source with its number of groups, the local one first. Admins only.
@@ -233,9 +246,15 @@ func (s *Service) Sources(ctx context.Context, caller Caller) ([]SourceSummary, 
 	}
 	out := make([]SourceSummary, 0, len(sources))
 	for _, src := range sources {
+		reserved := src.ReservedNames
+		if reserved == nil {
+			reserved = []string{}
+		}
 		out = append(out, SourceSummary{
-			Name: src.Name, Type: src.Type, Local: src.ID == s.localID, Groups: count[src.Name],
+			ID: src.ID, Name: src.Name, Type: src.Type, Local: src.ID == s.localID, Groups: count[src.Name],
 			LastSyncedAt: src.LastSyncedAt, LastSyncStatus: src.LastSyncStatus,
+			Schedule: src.Schedule, DNEmailRegexp: src.DNEmailRegexp, GroupRelationRegexp: src.GroupRelationRegexp,
+			ReservedNames: reserved, CreatedAt: src.CreatedAt, UpdatedAt: src.UpdatedAt,
 		})
 	}
 	slices.SortFunc(out, func(a, b SourceSummary) int {
@@ -248,6 +267,20 @@ func (s *Service) Sources(ctx context.Context, caller Caller) ([]SourceSummary, 
 		return cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
 	})
 	return out, nil
+}
+
+// Source is one source as Sources lists it. Admins only; an unknown id is ErrNotFound.
+func (s *Service) Source(ctx context.Context, caller Caller, id uuid.UUID) (*SourceSummary, error) {
+	sources, err := s.Sources(ctx, caller)
+	if err != nil {
+		return nil, err
+	}
+	for i := range sources {
+		if sources[i].ID == id {
+			return &sources[i], nil
+		}
+	}
+	return nil, fmt.Errorf("%w: source %s", ErrNotFound, id)
 }
 
 // readableGroup returns a group the caller may look at, and whether they maintain it: any group for an admin (maintains: true, though of a sync source's group only the viewers can be changed); a local group they manage; else a group they may only look at (see mayView) — of any source, so a course group a sync brings can be read below the local group it is nested in. Otherwise the refusal a maintainer gets (see localGroup).
