@@ -71,9 +71,8 @@ func (s *Source) SetSourceID(id uuid.UUID) {
 	s.sourceID = &id
 }
 
-// Fetch reads every user and returns the tuples and group descriptions the
-// mapping derives, plus notes on what it could not place.
-func (s *Source) Fetch(ctx context.Context) ([]common.TuplePair, map[string]string, []string, error) {
+// Fetch reads every user and returns the tuples the mapping derives and what it says about the groups (description, kind), plus notes on what it could not place.
+func (s *Source) Fetch(ctx context.Context) ([]common.TuplePair, map[string]common.GroupMeta, []string, error) {
 	users, err := s.users.ListUsers(ctx)
 	if err != nil {
 		return nil, nil, nil, err
@@ -115,7 +114,7 @@ func (s *Source) Fetch(ctx context.Context) ([]common.TuplePair, map[string]stri
 	if len(notes) > 0 {
 		s.log.Warnw("keycloak sync: attribute values no rule maps", "notes", notes)
 	}
-	return tuples, s.mapping.Descriptions(), notes, nil
+	return tuples, s.mapping.Meta(), notes, nil
 }
 
 // EnsureUser reads one user the last full run did not know and writes their

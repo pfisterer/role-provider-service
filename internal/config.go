@@ -11,6 +11,7 @@ import (
 	"github.com/joho/godotenv"
 	"github.com/pfisterer/cloud-self-service-golib/envconf"
 	"github.com/pfisterer/role-provider-service/internal/common"
+	"github.com/pfisterer/role-provider-service/internal/storage"
 	syncp "github.com/pfisterer/role-provider-service/internal/sync"
 	"github.com/pfisterer/role-provider-service/internal/webserver"
 )
@@ -52,6 +53,8 @@ type AppConfiguration struct {
 	// which is always there (e.g. "dozent,studierende"). An import or API call
 	// with any other relation is refused rather than silently dropped.
 	GroupRelations []string `json:"group_relations"`
+	// GroupKinds is the vocabulary of group kinds (GROUP_KINDS, default common.DefaultGroupKinds): what a sync source, the keycloak mapping or an admin may say a group is. An import or API call with any other kind is refused rather than silently dropped.
+	GroupKinds []string `json:"group_kinds"`
 	// TrustedProxies are the reverse proxies (addresses or CIDRs) whose X-Forwarded-For is believed for the client IP in the logs. Empty (the default) trusts none.
 	TrustedProxies []string `json:"trusted_proxies"`
 	// Keycloak configures the Keycloak source; an empty RealmURL disables it.
@@ -119,6 +122,7 @@ func loadAppConfiguration() (AppConfiguration, error) {
 		MaxResponseLimit:         envconf.Int("MAX_RESPONSE_LIMIT", 50),
 		GroupCacheRefreshSeconds: envconf.Int("GROUP_CACHE_REFRESH_SECONDS", 600),
 		GroupRelations:           envconf.StringSlice("GROUP_RELATIONS", nil),
+		GroupKinds:               envconf.StringSlice("GROUP_KINDS", common.DefaultGroupKinds),
 		TrustedProxies:           envconf.StringSlice("TRUSTED_PROXIES", nil),
 		Keycloak: KeycloakConfig{
 			RealmURL:     envconf.String("KEYCLOAK_REALM_URL", ""),
@@ -147,6 +151,12 @@ func loadAppConfiguration() (AppConfiguration, error) {
 	if err != nil {
 		return AppConfiguration{}, fmt.Errorf("SYNC_SOURCES: %w", err)
 	}
+	// The mock data seeds two sources; without a configuration of its own a development start configures exactly those, so they behave like a deployment's sources instead of being reported as left over.
+	if cfg.DBAddMockData && len(syncSources) == 0 {
+		if syncSources, err = syncp.ValidateSourceConfigs(mockSyncSources()); err != nil {
+			return AppConfiguration{}, fmt.Errorf("mock sources: %w", err)
+		}
+	}
 	cfg.SyncSources = syncSources
 	// Adopting a source deletes it, configuring it keeps it: both at once is a contradiction, not an order of operations.
 	for _, name := range cfg.AdoptSources {
@@ -166,6 +176,9 @@ func loadAppConfiguration() (AppConfiguration, error) {
 	if _, err := common.NewRelations(cfg.GroupRelations); err != nil {
 		return AppConfiguration{}, fmt.Errorf("GROUP_RELATIONS: %w", err)
 	}
+	if _, err := common.NewKinds(cfg.GroupKinds); err != nil {
+		return AppConfiguration{}, fmt.Errorf("GROUP_KINDS: %w", err)
+	}
 	if cfg.OIDC.IssuerURL != "" && cfg.OIDC.ClientID == "" {
 		return AppConfiguration{}, fmt.Errorf("OIDC_CLIENT_ID must be set with OIDC_ISSUER_URL")
 	}
@@ -182,6 +195,14 @@ func loadAppConfiguration() (AppConfiguration, error) {
 	}
 
 	return cfg, nil
+}
+
+// mockSyncSources are the sources storage.SeedMockData creates, as SYNC_SOURCES would name them.
+func mockSyncSources() []syncp.SourceConfig {
+	return []syncp.SourceConfig{
+		{Name: storage.MockSourceCSV, Type: common.SourceTypeCSV},
+		{Name: storage.MockSourceLDIF, Type: common.SourceTypeLDIF, DNEmailRegexp: storage.MockSourceDNEmailRegexp},
+	}
 }
 
 // parseSyncSources reads the JSON list of SYNC_SOURCES; empty means none. Unknown keys are refused, so a misspelt setting is an error rather than a default.

@@ -130,7 +130,8 @@ func (s *MemoryStore) ListGroups(_ context.Context, query string, sourceID *uuid
 		if needle != "" {
 			if !strings.Contains(strings.ToLower(g.ID), needle) &&
 				!strings.Contains(strings.ToLower(g.DisplayName), needle) &&
-				!strings.Contains(strings.ToLower(g.Description), needle) {
+				!strings.Contains(strings.ToLower(g.Description), needle) &&
+				!strings.Contains(g.Kind, needle) {
 				continue
 			}
 		}
@@ -166,7 +167,7 @@ func (s *MemoryStore) ListGroups(_ context.Context, query string, sourceID *uuid
 	return out, nil
 }
 
-func (s *MemoryStore) UpdateGroup(_ context.Context, id, displayName, description string) error {
+func (s *MemoryStore) UpdateGroup(_ context.Context, id, displayName, description, kind string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	g, ok := s.groups[id]
@@ -175,6 +176,7 @@ func (s *MemoryStore) UpdateGroup(_ context.Context, id, displayName, descriptio
 	}
 	g.DisplayName = displayName
 	g.Description = description
+	g.Kind = kind
 	g.UpdatedAt = time.Now().UTC()
 	return nil
 }
@@ -578,7 +580,7 @@ func (s *MemoryStore) ListSyncLogs(_ context.Context, sourceID uuid.UUID, limit 
 
 // ── ReplaceTuples ─────────────────────────────────────────────────────────────
 
-func (s *MemoryStore) ReplaceTuples(_ context.Context, sourceID uuid.UUID, newTuples []common.TuplePair, descriptions map[string]string) (added, removed int, err error) {
+func (s *MemoryStore) ReplaceTuples(_ context.Context, sourceID uuid.UUID, newTuples []common.TuplePair, meta map[string]common.GroupMeta) (added, removed int, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -600,23 +602,39 @@ func (s *MemoryStore) ReplaceTuples(_ context.Context, sourceID uuid.UUID, newTu
 		}
 		newSet[k] = struct{}{}
 
-		// Auto-create missing group, and keep an existing group's description in
-		// sync with the import.
+		// Auto-create missing group, and keep an existing group's display name, description and kind in sync with the import (see PostgresStore.ReplaceTuples).
+		m := meta[p.GroupID]
 		if g, ok := s.groups[p.GroupID]; !ok {
 			now := time.Now().UTC()
 			sid := sourceID
+			displayName := m.DisplayName
+			if displayName == "" {
+				displayName = p.GroupID
+			}
 			s.groups[p.GroupID] = &common.Group{
 				ID:          p.GroupID,
 				Token:       common.GroupPrefix + p.GroupID,
-				DisplayName: p.GroupID,
-				Description: descriptions[p.GroupID],
+				DisplayName: displayName,
+				Description: m.Description,
+				Kind:        m.Kind,
 				SourceID:    &sid,
 				CreatedAt:   now,
 				UpdatedAt:   now,
 			}
-		} else if desc, has := descriptions[p.GroupID]; has && g.Description != desc {
-			g.Description = desc
-			g.UpdatedAt = time.Now().UTC()
+		} else {
+			changed := false
+			if m.DisplayName != "" && g.DisplayName != m.DisplayName {
+				g.DisplayName, changed = m.DisplayName, true
+			}
+			if m.Description != "" && g.Description != m.Description {
+				g.Description, changed = m.Description, true
+			}
+			if g.Kind != m.Kind {
+				g.Kind, changed = m.Kind, true
+			}
+			if changed {
+				g.UpdatedAt = time.Now().UTC()
+			}
 		}
 
 		if _, exists := existingIdx[k]; !exists {

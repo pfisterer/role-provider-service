@@ -45,8 +45,8 @@ func newTestServer(t *testing.T, store storage.Store, trustedProxies []string) t
 	core, logs := observer.New(zapcore.InfoLevel)
 	log := zap.New(core).Sugar()
 	relations, _ := common.NewRelations(nil)
-	engine := syncp.NewEngine(store, relations, log)
-	svc := groupmgmt.NewService(store, nil, relations, uuid.New(), 5*time.Second, log)
+	engine := syncp.NewEngine(store, relations, defaultKinds, log)
+	svc := groupmgmt.NewService(store, nil, relations, defaultKinds, uuid.New(), 5*time.Second, log)
 	router, err := SetupRouter(SetupConfig{
 		Log:                log,
 		APITokens:          []string{readToken},
@@ -281,7 +281,7 @@ func TestResolveToken(t *testing.T) {
 func addGroup(t *testing.T, s testServer, id string, members ...string) {
 	t.Helper()
 	ctx := context.Background()
-	if _, err := s.svc.CreateGroup(ctx, system, id, "", "", nil); err != nil {
+	if _, err := s.svc.CreateGroup(ctx, system, id, "", "", "", nil); err != nil {
 		t.Fatal(err)
 	}
 	for _, m := range members {

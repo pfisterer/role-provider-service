@@ -41,16 +41,18 @@ type Mapping struct {
 	IgnoredValues []string `json:"ignored_values,omitempty"`
 }
 
-// MappedGroup names a group this source maintains, and how it is described.
+// MappedGroup names a group this source maintains, how it is described and what kind of group it is.
 type MappedGroup struct {
 	Group       string `json:"group"`
 	Description string `json:"description,omitempty"`
+	// Kind is the group's kind (GROUP_KINDS), e.g. "standort" for a location and "hochschule" for the all-group; empty means none. Set on every sync, like the description.
+	Kind string `json:"kind,omitempty"`
 }
 
 // ParseMapping reads a mapping from JSON and checks it against the configured
-// relations: a role mapped to a relation that does not exist would fail every
+// relations and group kinds: a role mapped to a relation that does not exist, or a group given a kind that does not, would fail every
 // sync, so it fails at startup instead.
-func ParseMapping(raw string, relations common.Relations) (Mapping, error) {
+func ParseMapping(raw string, relations common.Relations, kinds common.Kinds) (Mapping, error) {
 	var m Mapping
 	dec := json.NewDecoder(strings.NewReader(raw))
 	dec.DisallowUnknownFields()
@@ -73,6 +75,11 @@ func ParseMapping(raw string, relations common.Relations) (Mapping, error) {
 		if err := common.ValidateGroupID(g.Group); err != nil {
 			return Mapping{}, fmt.Errorf("keycloak mapping: location %q: %w", scope, err)
 		}
+		kind, err := kinds.Check(g.Kind)
+		if err != nil {
+			return Mapping{}, fmt.Errorf("keycloak mapping: location %q: %w", scope, err)
+		}
+		g.Kind = kind
 		locations[common.NormalizeID(scope)] = g
 	}
 	m.Locations = locations
@@ -84,6 +91,11 @@ func ParseMapping(raw string, relations common.Relations) (Mapping, error) {
 		if err := common.ValidateGroupID(m.AllGroup.Group); err != nil {
 			return Mapping{}, fmt.Errorf("keycloak mapping: all_group: %w", err)
 		}
+		kind, err := kinds.Check(m.AllGroup.Kind)
+		if err != nil {
+			return Mapping{}, fmt.Errorf("keycloak mapping: all_group: %w", err)
+		}
+		m.AllGroup.Kind = kind
 	}
 
 	// In a fixed order, so the same mapping always fails with the same message.
@@ -219,16 +231,14 @@ func (m Mapping) Derive(email string, values []string, unmapped Unmapped) []comm
 	return out
 }
 
-// Descriptions returns the description of every group the mapping maintains.
-func (m Mapping) Descriptions() map[string]string {
-	out := map[string]string{}
+// Meta returns the description and kind of every group the mapping maintains. Every group is listed, also one without either, so a kind removed from the mapping is cleared by the next sync.
+func (m Mapping) Meta() map[string]common.GroupMeta {
+	out := map[string]common.GroupMeta{}
 	for _, g := range m.Locations {
-		if g.Description != "" {
-			out[g.Group] = g.Description
-		}
+		out[g.Group] = common.GroupMeta{Description: g.Description, Kind: g.Kind}
 	}
-	if m.AllGroup != nil && m.AllGroup.Description != "" {
-		out[m.AllGroup.Group] = m.AllGroup.Description
+	if m.AllGroup != nil {
+		out[m.AllGroup.Group] = common.GroupMeta{Description: m.AllGroup.Description, Kind: m.AllGroup.Kind}
 	}
 	return out
 }

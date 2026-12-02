@@ -19,12 +19,14 @@ import (
 // ── GORM models ──────────────────────────────────────────────────────────────
 
 type DBGroup struct {
-	ID          string     `gorm:"primaryKey"`
-	DisplayName string     `gorm:"not null;default:''"`
-	Description string     `gorm:"not null;default:''"`
-	SourceID    *uuid.UUID `gorm:"type:uuid;index"`
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
+	ID          string `gorm:"primaryKey"`
+	DisplayName string `gorm:"not null;default:''"`
+	Description string `gorm:"not null;default:''"`
+	// Kind, see common.Group; AutoMigrate adds the column with its default, so existing groups start without a kind.
+	Kind      string     `gorm:"not null;default:''"`
+	SourceID  *uuid.UUID `gorm:"type:uuid;index"`
+	CreatedAt time.Time
+	UpdatedAt time.Time
 }
 
 func (DBGroup) TableName() string { return "groups" }
@@ -129,7 +131,7 @@ type Store interface {
 	CreateGroup(ctx context.Context, group *common.Group) error
 	GetGroup(ctx context.Context, id string) (*common.Group, error)
 	ListGroups(ctx context.Context, query string, sourceID *uuid.UUID, limit int) ([]common.Group, error)
-	UpdateGroup(ctx context.Context, id, displayName, description string) error
+	UpdateGroup(ctx context.Context, id, displayName, description, kind string) error
 	DeleteGroup(ctx context.Context, id string) error
 	// GroupRelations returns, per group, the relations other than member that
 	// someone holds there directly.
@@ -169,9 +171,8 @@ type Store interface {
 	ListSyncLogs(ctx context.Context, sourceID uuid.UUID, limit int) ([]common.SyncLog, error)
 
 	// Atomic tuple replacement for a source (used during sync)
-	// ReplaceTuples replaces this source's tuples. descriptions maps group ID →
-	// description as carried by the import; entries update the matching group.
-	ReplaceTuples(ctx context.Context, sourceID uuid.UUID, newTuples []common.TuplePair, descriptions map[string]string) (added, removed int, err error)
+	// ReplaceTuples replaces this source's tuples. meta maps group ID → what the import says about the group (common.GroupMeta): a display name or description it carries replaces the group's, and its kind — empty when the import names none — is set on every group the import writes members into.
+	ReplaceTuples(ctx context.Context, sourceID uuid.UUID, newTuples []common.TuplePair, meta map[string]common.GroupMeta) (added, removed int, err error)
 	// MoveToSource hands every group and tuple of one source to another, in one transaction, and returns the ids of the groups moved. from nil means the groups and tuples that belong to no source.
 	MoveToSource(ctx context.Context, from *uuid.UUID, to uuid.UUID) ([]string, error)
 
@@ -361,6 +362,7 @@ func (s *PostgresStore) CreateGroup(ctx context.Context, g *common.Group) error 
 		ID:          g.ID,
 		DisplayName: g.DisplayName,
 		Description: g.Description,
+		Kind:        g.Kind,
 		SourceID:    g.SourceID,
 	}
 	if err := s.db.WithContext(ctx).Create(&row).Error; err != nil {
@@ -387,7 +389,7 @@ func (s *PostgresStore) ListGroups(ctx context.Context, query string, sourceID *
 	q := s.db.WithContext(ctx).Model(&DBGroup{})
 	if query != "" {
 		like := "%" + query + "%"
-		q = q.Where("id ILIKE ? OR display_name ILIKE ? OR description ILIKE ?", like, like, like)
+		q = q.Where("id ILIKE ? OR display_name ILIKE ? OR description ILIKE ? OR kind ILIKE ?", like, like, like, like)
 	}
 	if sourceID != nil {
 		// Groups whose primary source matches OR that have at least one tuple from this source.
@@ -412,9 +414,9 @@ func (s *PostgresStore) ListGroups(ctx context.Context, query string, sourceID *
 	return out, nil
 }
 
-func (s *PostgresStore) UpdateGroup(ctx context.Context, id, displayName, description string) error {
+func (s *PostgresStore) UpdateGroup(ctx context.Context, id, displayName, description, kind string) error {
 	return s.db.WithContext(ctx).Model(&DBGroup{}).Where("id = ?", id).
-		Updates(map[string]any{"display_name": displayName, "description": description}).Error
+		Updates(map[string]any{"display_name": displayName, "description": description, "kind": kind}).Error
 }
 
 // DeleteGroup removes the group together with its tuples, manager and viewer entries, in one transaction: its members (obj_id), its memberships in other groups (a group subject), its managers and viewers and the places it manages or views. Left behind, its members would keep group:<id> in their tokens, and a group created later under the same id would inherit them.
@@ -442,6 +444,7 @@ func dbGroupToCommon(r *DBGroup) *common.Group {
 		Token:       common.GroupPrefix + r.ID,
 		DisplayName: r.DisplayName,
 		Description: r.Description,
+		Kind:        r.Kind,
 		SourceID:    r.SourceID,
 		CreatedAt:   r.CreatedAt,
 		UpdatedAt:   r.UpdatedAt,
@@ -858,9 +861,9 @@ func (s *PostgresStore) ListSyncLogs(ctx context.Context, sourceID uuid.UUID, li
 // ── ReplaceTuples ─────────────────────────────────────────────────────────────
 
 // ReplaceTuples atomically replaces all tuples owned by sourceID with newTuples
-// and applies the group descriptions carried by the import.
+// and applies what the import says about its groups (see Store.ReplaceTuples).
 // It uses batch operations throughout to stay efficient with large imports.
-func (s *PostgresStore) ReplaceTuples(ctx context.Context, sourceID uuid.UUID, newTuples []common.TuplePair, descriptions map[string]string) (added, removed int, err error) {
+func (s *PostgresStore) ReplaceTuples(ctx context.Context, sourceID uuid.UUID, newTuples []common.TuplePair, meta map[string]common.GroupMeta) (added, removed int, err error) {
 	const batchSize = 500
 
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -940,21 +943,38 @@ func (s *PostgresStore) ReplaceTuples(ctx context.Context, sourceID uuid.UUID, n
 			for id := range groupsNeeded {
 				allGroupIDs = append(allGroupIDs, id)
 			}
-			var existingGroupIDs []string
-			if err := tx.Model(&DBGroup{}).Where("id IN ?", allGroupIDs).Pluck("id", &existingGroupIDs).Error; err != nil {
-				return err
+			type groupRow struct {
+				ID          string `gorm:"column:id"`
+				DisplayName string `gorm:"column:display_name"`
+				Description string `gorm:"column:description"`
+				Kind        string `gorm:"column:kind"`
 			}
-			existingGroupSet := make(map[string]struct{}, len(existingGroupIDs))
-			for _, id := range existingGroupIDs {
-				existingGroupSet[id] = struct{}{}
+			var existingGroups []groupRow
+			for i := 0; i < len(allGroupIDs); i += batchSize {
+				var rows []groupRow
+				if err := tx.Model(&DBGroup{}).Select("id, display_name, description, kind").
+					Where("id IN ?", allGroupIDs[i:min(i+batchSize, len(allGroupIDs))]).Find(&rows).Error; err != nil {
+					return err
+				}
+				existingGroups = append(existingGroups, rows...)
+			}
+			existingGroupSet := make(map[string]struct{}, len(existingGroups))
+			for _, g := range existingGroups {
+				existingGroupSet[g.ID] = struct{}{}
 			}
 			var newGroups []DBGroup
 			for _, id := range allGroupIDs {
 				if _, ok := existingGroupSet[id]; !ok {
+					m := meta[id]
+					displayName := m.DisplayName
+					if displayName == "" {
+						displayName = id
+					}
 					newGroups = append(newGroups, DBGroup{
 						ID:          id,
-						DisplayName: id,
-						Description: descriptions[id],
+						DisplayName: displayName,
+						Description: m.Description,
+						Kind:        m.Kind,
 						SourceID:    &sourceID,
 					})
 				}
@@ -966,18 +986,23 @@ func (s *PostgresStore) ReplaceTuples(ctx context.Context, sourceID uuid.UUID, n
 				}
 			}
 
-			// Keep the description of groups that already existed in sync with the
-			// import — a changed description in the source has to land in the DB.
-			for _, id := range allGroupIDs {
-				if _, existed := existingGroupSet[id]; !existed {
+			// Groups that already existed follow the import: a changed display name or description in the source has to land in the DB, and the kind is whatever the source says now — also none, so a source that stops naming one clears it. Only rows that differ are written.
+			for _, g := range existingGroups {
+				m := meta[g.ID]
+				changes := map[string]any{}
+				if m.DisplayName != "" && m.DisplayName != g.DisplayName {
+					changes["display_name"] = m.DisplayName
+				}
+				if m.Description != "" && m.Description != g.Description {
+					changes["description"] = m.Description
+				}
+				if m.Kind != g.Kind {
+					changes["kind"] = m.Kind
+				}
+				if len(changes) == 0 {
 					continue
 				}
-				desc, ok := descriptions[id]
-				if !ok {
-					continue
-				}
-				if err := tx.Model(&DBGroup{}).Where("id = ? AND description <> ?", id, desc).
-					Update("description", desc).Error; err != nil {
+				if err := tx.Model(&DBGroup{}).Where("id = ?", g.ID).Updates(changes).Error; err != nil {
 					return err
 				}
 			}

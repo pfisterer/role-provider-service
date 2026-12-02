@@ -15,7 +15,7 @@ func TestMemberGroupWithRelation(t *testing.T) {
 	ctx := context.Background()
 	svc, store := newTestService(t, "studierende", "dozierende")
 	for _, id := range []string{"kurs", "orga"} {
-		_, err := svc.CreateGroup(ctx, admin, id, "", "", nil)
+		_, err := svc.CreateGroup(ctx, admin, id, "", "", "", nil)
 		must(t, err)
 	}
 	must(t, svc.AddMember(ctx, admin, "group:kurs", "studierende", "user:stud@x", nil))
@@ -85,7 +85,7 @@ func TestCyclesThroughARelationAreRefused(t *testing.T) {
 	ctx := context.Background()
 	svc, _ := newTestService(t, "studierende", "dozierende")
 	for _, id := range []string{"a", "b"} {
-		_, err := svc.CreateGroup(ctx, admin, id, "", "", nil)
+		_, err := svc.CreateGroup(ctx, admin, id, "", "", "", nil)
 		must(t, err)
 	}
 	must(t, svc.AddMember(ctx, admin, "group:a", "studierende", "group:b#dozierende", nil))

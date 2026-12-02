@@ -48,6 +48,9 @@ type CommonGroup struct {
 	// Id short ID, e.g. "dept_cs_faculty"
 	Id *string `json:"id,omitempty"`
 
+	// Kind Kind says what the group is, from the configured vocabulary (GROUP_KINDS, e.g. "kurs", "studiengang", "standort"); empty means none. A sync source sets it for its groups on every run, an admin for local groups.
+	Kind *string `json:"kind,omitempty"`
+
 	// Relations Relations are the relations someone actually holds in this group
 	// (besides member) — what a search can offer as "group:<id>#<relation>".
 	Relations *[]string `json:"relations,omitempty"`
@@ -117,6 +120,9 @@ type GroupmgmtBrowsedGroup struct {
 
 	// Id short ID, e.g. "dept_cs_faculty"
 	Id *string `json:"id,omitempty"`
+
+	// Kind Kind says what the group is, from the configured vocabulary (GROUP_KINDS, e.g. "kurs", "studiengang", "standort"); empty means none. A sync source sets it for its groups on every run, an admin for local groups.
+	Kind *string `json:"kind,omitempty"`
 
 	// Relations Relations are the relations someone actually holds in this group
 	// (besides member) — what a search can offer as "group:<id>#<relation>".
@@ -233,6 +239,9 @@ type WebserverCreateGroupRequest struct {
 	DisplayName *string `json:"display_name,omitempty"`
 	Id          string  `json:"id"`
 
+	// Kind Kind of the group (GROUP_KINDS, see GET /v1/manage/me); empty means none.
+	Kind *string `json:"kind,omitempty"`
+
 	// Managers Managers may maintain the group: user:<email>, group:<id> or group:<id>#<relation>.
 	Managers *[]string `json:"managers,omitempty"`
 }
@@ -247,6 +256,9 @@ type WebserverManageMeResponse struct {
 
 	// Admin Admin may maintain every group of the local source, create and delete groups.
 	Admin *bool `json:"admin,omitempty"`
+
+	// Kinds Kinds a group can have (GROUP_KINDS); only admins set one.
+	Kinds *[]string `json:"kinds,omitempty"`
 
 	// ManagesAny ManagesAny: the caller maintains at least one group, or is an admin — whether the UI offers the section at all.
 	ManagesAny *bool `json:"manages_any,omitempty"`
@@ -268,17 +280,23 @@ type WebserverManageMeResponse struct {
 type WebserverUpdateGroupRequest struct {
 	Description *string `json:"description,omitempty"`
 	DisplayName *string `json:"display_name,omitempty"`
+
+	// Kind Kind, if present, sets the group's kind ("" clears it); absent leaves it as it is. Admins only.
+	Kind *string `json:"kind,omitempty"`
 }
 
 // ListGroupsParams defines parameters for ListGroups.
 type ListGroupsParams struct {
-	// Q Search query (matches ID, display name or description)
+	// Q Search query (matches ID, display name, description, kind or source name)
 	Q *string `form:"q,omitempty" json:"q,omitempty"`
 
 	// Source Filter by sync source UUID
 	Source *string `form:"source,omitempty" json:"source,omitempty"`
 
-	// Limit Maximum results to return
+	// Id Group ids to look up (repeat the parameter)
+	Id *[]string `form:"id,omitempty" json:"id,omitempty"`
+
+	// Limit Maximum results to return (not with id)
 	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
@@ -979,6 +997,22 @@ func NewListGroupsRequest(server string, params *ListGroupsParams) (*http.Reques
 		if params.Source != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "source", *params.Source, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.Id != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "id", *params.Id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "array", Format: ""}); err != nil {
 				return nil, err
 			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
 				return nil, err
@@ -2368,6 +2402,7 @@ type ListGroupsResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *[]CommonGroup
+	JSON400      *map[string]interface{}
 	JSON401      *map[string]interface{}
 	JSON500      *map[string]interface{}
 }
@@ -2513,6 +2548,7 @@ type ManageUpdateGroupResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *CommonGroup
+	JSON400      *map[string]interface{}
 	JSON403      *map[string]interface{}
 	JSON404      *map[string]interface{}
 }
@@ -3274,6 +3310,13 @@ func ParseListGroupsResponse(rsp *http.Response) (*ListGroupsResponse, error) {
 		}
 		response.JSON200 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest map[string]interface{}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
 		var dest map[string]interface{}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -3517,6 +3560,13 @@ func ParseManageUpdateGroupResponse(rsp *http.Response) (*ManageUpdateGroupRespo
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest map[string]interface{}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
 		var dest map[string]interface{}

@@ -37,14 +37,16 @@ func listRelations(svc *groupmgmt.Service) gin.HandlerFunc {
 // listGroups godoc
 //
 //	@Summary		List groups
-//	@Description	Returns groups, optionally filtered by search query and/or sync source ID.
+//	@Description	Returns groups, optionally filtered by search query and/or sync source ID. With id (repeatable, at most 100) it returns exactly the groups with these ids instead, sorted by id, each with its kind and display name — how a consumer looks up the groups of a person's tokens in one call. An id may be given as a token ("group:x") or with a relation ("x#dozent"), which stands for the group; ids that do not exist are left out. id cannot be combined with q or source.
 //	@Tags			groups
 //	@Produce		json
 //	@Security		Bearer
-//	@Param			q		query		string	false	"Search query (matches ID, display name or description)"
-//	@Param			source	query		string	false	"Filter by sync source UUID"
-//	@Param			limit	query		int		false	"Maximum results to return"	default(50)
+//	@Param			q		query		string		false	"Search query (matches ID, display name, description, kind or source name)"
+//	@Param			source	query		string		false	"Filter by sync source UUID"
+//	@Param			id		query		[]string	false	"Group ids to look up (repeat the parameter)"	collectionFormat(multi)
+//	@Param			limit	query		int			false	"Maximum results to return (not with id)"	default(50)
 //	@Success		200		{array}		common.Group
+//	@Failure		400		{object}	map[string]any	"id combined with q or source, too many or malformed ids"
 //	@Failure		401		{object}	map[string]any	"Unauthorized"
 //	@Failure		500		{object}	map[string]any	"Internal server error"
 //	@ID				listGroups
@@ -53,6 +55,19 @@ func listGroups(svc *groupmgmt.Service, maxLimit int) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		query := c.Query("q")
 		sourceID := c.Query("source")
+		if ids, ok := c.GetQueryArray("id"); ok {
+			if query != "" || sourceID != "" {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "id cannot be combined with q or source"})
+				return
+			}
+			groups, err := svc.GroupsByID(c.Request.Context(), ids)
+			if err != nil {
+				respondError(c, err)
+				return
+			}
+			c.JSON(http.StatusOK, groups)
+			return
+		}
 		limit := maxLimit
 		if raw := c.Query("limit"); raw != "" {
 			if n, err := strconv.Atoi(raw); err == nil && n > 0 {
@@ -75,6 +90,8 @@ type createGroupRequest struct {
 	ID          string `json:"id" binding:"required"`
 	DisplayName string `json:"display_name"`
 	Description string `json:"description"`
+	// Kind of the group (GROUP_KINDS, see GET /v1/manage/me); empty means none.
+	Kind string `json:"kind,omitempty"`
 	// Managers may maintain the group: user:<email>, group:<id> or group:<id>#<relation>.
 	Managers []string `json:"managers,omitempty"`
 }
@@ -82,6 +99,8 @@ type createGroupRequest struct {
 type updateGroupRequest struct {
 	DisplayName string `json:"display_name"`
 	Description string `json:"description"`
+	// Kind, if present, sets the group's kind ("" clears it); absent leaves it as it is. Admins only.
+	Kind *string `json:"kind,omitempty"`
 }
 
 // listMembers godoc

@@ -160,3 +160,17 @@ func TestSearchNarrowsByEveryWord(t *testing.T) {
 		t.Errorf("got %v", got)
 	}
 }
+
+// Get returns exactly the cached groups asked for, sorted by id, and leaves out the unknown ones.
+func TestGet(t *testing.T) {
+	c := testCache(t, []common.Group{{ID: "c", Kind: "kurs"}, {ID: "a"}, {ID: "b"}})
+	if got := ids(c.Get([]string{"c", "x", "a"})); !slices.Equal(got, []string{"a", "c"}) {
+		t.Errorf("Get = %v", got)
+	}
+	if got := c.Get(nil); len(got) != 0 {
+		t.Errorf("Get(nil) = %v", got)
+	}
+	if got := ids(c.Search("kurs", 0)); !slices.Equal(got, []string{"c"}) {
+		t.Errorf("search by kind = %v", got)
+	}
+}

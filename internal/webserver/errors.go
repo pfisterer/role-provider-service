@@ -26,7 +26,7 @@ func respondError(c *gin.Context, err error) {
 		c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
 	case errors.Is(err, groupmgmt.ErrAlreadyExists) || errors.Is(err, groupmgmt.ErrOwnedBySource) || errors.Is(err, groupmgmt.ErrReserved) || errors.Is(err, groupmgmt.ErrCycle):
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
-	case errors.Is(err, groupmgmt.ErrInvalidToken) || errors.Is(err, groupmgmt.ErrInvalidRelation) || errors.Is(err, groupmgmt.ErrInvalidExpiry) || errors.Is(err, common.ErrInvalidID):
+	case errors.Is(err, groupmgmt.ErrInvalidToken) || errors.Is(err, groupmgmt.ErrInvalidRelation) || errors.Is(err, groupmgmt.ErrInvalidKind) || errors.Is(err, groupmgmt.ErrInvalidExpiry) || errors.Is(err, common.ErrInvalidID):
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 	default:
 		internalError(c, err)

@@ -25,7 +25,7 @@ import (
 // give the target. `^(?P<group>.+)-(?P<relation>dozent|studierende)$` turns
 // cn=wwi23seb-dozent into wwi23seb#dozent. A CN that does not match stays a
 // plain group with "member" tuples.
-func ParseLDIF(r io.Reader, dnEmailRegexp, groupRelationRegexp string) ([]common.TuplePair, map[string]string, error) {
+func ParseLDIF(r io.Reader, dnEmailRegexp, groupRelationRegexp string) ([]common.TuplePair, map[string]common.GroupMeta, error) {
 	re, err := regexp.Compile(dnEmailRegexp)
 	if err != nil {
 		return nil, nil, fmt.Errorf("invalid dn_email_regexp %q: %w", dnEmailRegexp, err)
@@ -44,7 +44,8 @@ func ParseLDIF(r io.Reader, dnEmailRegexp, groupRelationRegexp string) ([]common
 	}
 
 	var tuples []common.TuplePair
-	descriptions := map[string]string{}
+	// LDIF carries descriptions only; its groups have no kind.
+	meta := map[string]common.GroupMeta{}
 
 	for _, entry := range l.Entries {
 		e := entry.Entry
@@ -71,7 +72,7 @@ func ParseLDIF(r io.Reader, dnEmailRegexp, groupRelationRegexp string) ([]common
 		// A relation group describes the role, not the group it points at, so
 		// only a plain group's description lands on the group.
 		if desc := strings.TrimSpace(firstValue(e.GetAttributeValues("description"))); desc != "" && relation == common.RelationMember {
-			descriptions[groupID] = desc
+			meta[groupID] = common.GroupMeta{Description: desc}
 		}
 
 		// Collect member DNs from both "member" and "uniqueMember" attributes.
@@ -95,7 +96,7 @@ func ParseLDIF(r io.Reader, dnEmailRegexp, groupRelationRegexp string) ([]common
 			})
 		}
 	}
-	return tuples, descriptions, nil
+	return tuples, meta, nil
 }
 
 // CheckRegexps validates the regexps of a source before it is stored, the way ParseLDIF will compile them, so a mistake is a 400 when the source is saved instead of a failed sync later. An LDIF source needs dnEmailRegexp with a capture group; a CSV source uses neither, so they must stay empty there.

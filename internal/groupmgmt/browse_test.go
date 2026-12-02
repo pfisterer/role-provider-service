@@ -30,7 +30,7 @@ func TestBrowseEverySource(t *testing.T) {
 		{GroupID: "dualis-ma-tmb24", Relation: "studierende", MemberType: "user", MemberID: "s@x"},
 	}, nil)
 	must(t, err)
-	_, err = svc.CreateGroup(ctx, admin, "kurs-ma", "", "", []string{"user:m@x"})
+	_, err = svc.CreateGroup(ctx, admin, "kurs-ma", "", "", "", []string{"user:m@x"})
 	must(t, err)
 	// A local group holding a Dualis course stays at the top of the local tree, and does not take the course out of the Dualis tree.
 	must(t, svc.AddMember(ctx, admin, "group:kurs-ma", "studierende", "group:dualis-ma-tmb24", nil))

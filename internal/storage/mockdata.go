@@ -157,6 +157,13 @@ func seedMaintainedGroups(ctx context.Context, store Store) (int, error) {
 	return len(groups), nil
 }
 
+// The sync sources the mock data seeds. With DB_ADD_MOCK_DATA and no SYNC_SOURCES they are also the configuration (see the app's mockSyncSources), so they are configured sources as in a deployment, not left-overs the start warns about.
+const (
+	MockSourceCSV           = "Dualis"
+	MockSourceLDIF          = "LDAP"
+	MockSourceDNEmailRegexp = "mail=([^,]+)"
+)
+
 // seedSyncSources adds two sync sources — a CSV export of the courses and an LDIF export of the staff directory — each with a small tree of nested groups, so an admin browsing the group pages sees sources other than the local one, read-only. They have no schedule and no file, so nothing ever syncs them and the data stays as seeded.
 func seedSyncSources(ctx context.Context, store Store) (int, error) {
 	sources := []struct {
@@ -164,17 +171,17 @@ func seedSyncSources(ctx context.Context, store Store) (int, error) {
 		groups []mockGroup
 	}{
 		{
-			source: common.Source{ID: uuid.New(), Name: "Dualis", Type: common.SourceTypeCSV},
+			source: common.Source{ID: uuid.New(), Name: MockSourceCSV, Type: common.SourceTypeCSV},
 			groups: []mockGroup{
 				{
-					group: common.Group{ID: "wwi", DisplayName: "WWI", Description: "Business informatics, every course"},
+					group: common.Group{ID: "wwi", DisplayName: "Wirtschaftsinformatik (WWI)", Description: "Business informatics, every course", Kind: "studiengang"},
 					members: []mockMember{
 						{token: "group:wwi24sea", relation: common.RelationMember},
 						{token: "group:wwi24seb", relation: common.RelationMember},
 					},
 				},
 				{
-					group: common.Group{ID: "wwi24sea", DisplayName: "WWI24SEA", Description: "Course with roles (dozent, studierende)"},
+					group: common.Group{ID: "wwi24sea", DisplayName: "WWI24SEA", Description: "Course with roles (dozent, studierende)", Kind: "kurs"},
 					members: []mockMember{
 						{token: "user:faculty@cs.example", relation: "dozent"},
 						{token: "user:cs-student@cs.com", relation: "studierende"},
@@ -182,7 +189,7 @@ func seedSyncSources(ctx context.Context, store Store) (int, error) {
 					},
 				},
 				{
-					group: common.Group{ID: "wwi24seb", DisplayName: "WWI24SEB", Description: "Course with roles (dozent, studierende)"},
+					group: common.Group{ID: "wwi24seb", DisplayName: "WWI24SEB", Description: "Course with roles (dozent, studierende)", Kind: "kurs"},
 					members: []mockMember{
 						{token: "user:faculty@bio.example", relation: "dozent"},
 						{token: "user:student.three@cs.com", relation: "studierende"},
@@ -191,7 +198,7 @@ func seedSyncSources(ctx context.Context, store Store) (int, error) {
 			},
 		},
 		{
-			source: common.Source{ID: uuid.New(), Name: "LDAP", Type: common.SourceTypeLDIF},
+			source: common.Source{ID: uuid.New(), Name: MockSourceLDIF, Type: common.SourceTypeLDIF, DNEmailRegexp: MockSourceDNEmailRegexp},
 			groups: []mockGroup{
 				{
 					group: common.Group{ID: "staff", DisplayName: "Staff", Description: "All staff"},

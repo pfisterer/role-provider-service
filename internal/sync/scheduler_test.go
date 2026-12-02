@@ -17,7 +17,7 @@ import (
 func TestScheduler_ConcurrentRegister(t *testing.T) {
 	store := storage.NewMemoryStore(zap.NewNop().Sugar())
 	relations, _ := common.NewRelations(nil)
-	s := NewScheduler(NewEngine(store, relations, zap.NewNop().Sugar()), store, zap.NewNop().Sugar())
+	s := NewScheduler(NewEngine(store, relations, defaultKinds, zap.NewNop().Sugar()), store, zap.NewNop().Sugar())
 	if err := s.Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +63,7 @@ func TestScheduler_InvalidSchedule(t *testing.T) {
 
 	store := storage.NewMemoryStore(zap.NewNop().Sugar())
 	relations, _ := common.NewRelations(nil)
-	s := NewScheduler(NewEngine(store, relations, zap.NewNop().Sugar()), store, zap.NewNop().Sugar())
+	s := NewScheduler(NewEngine(store, relations, defaultKinds, zap.NewNop().Sugar()), store, zap.NewNop().Sugar())
 	id := uuid.New()
 	if err := s.Register(id, "0 3 * * *"); err != nil {
 		t.Fatal(err)
@@ -91,7 +91,7 @@ func TestScheduler_StartSkipsUploadSources(t *testing.T) {
 	core, logs := observer.New(zapcore.InfoLevel)
 	log := zap.New(core).Sugar()
 	relations, _ := common.NewRelations(nil)
-	s := NewScheduler(NewEngine(store, relations, log), store, log)
+	s := NewScheduler(NewEngine(store, relations, defaultKinds, log), store, log)
 	if err := s.Start(ctx); err != nil {
 		t.Fatal(err)
 	}

@@ -36,7 +36,7 @@ func testRelations(t *testing.T) common.Relations {
 
 func mustMapping(t *testing.T) Mapping {
 	t.Helper()
-	m, err := ParseMapping(testMapping, testRelations(t))
+	m, err := ParseMapping(testMapping, testRelations(t), defaultKinds)
 	if err != nil {
 		t.Fatalf("parse mapping: %v", err)
 	}
@@ -56,10 +56,10 @@ func tuplesAsTokens(tuples []common.TuplePair) []string {
 // sync; it fails the start instead.
 func TestParseMappingRefusesUnknownRelation(t *testing.T) {
 	r, _ := common.NewRelations([]string{"studierende"})
-	if _, err := ParseMapping(testMapping, r); err == nil || !strings.Contains(err.Error(), "beschaeftigte") {
+	if _, err := ParseMapping(testMapping, r, defaultKinds); err == nil || !strings.Contains(err.Error(), "beschaeftigte") {
 		t.Fatalf("expected the unknown relation to be named, got %v", err)
 	}
-	if _, err := ParseMapping(`{"attribute":"x","locations":{"a.de":{"group":"g"}},"typo":1}`, r); err == nil {
+	if _, err := ParseMapping(`{"attribute":"x","locations":{"a.de":{"group":"g"}},"typo":1}`, r, defaultKinds); err == nil {
 		t.Fatal("an unknown field in the mapping must be refused, not ignored")
 	}
 }
@@ -225,7 +225,7 @@ func TestFetchSkipsDisabledUsers(t *testing.T) {
 			t.Errorf("a disabled account got %v", tp)
 		}
 	}
-	if descriptions["standort-ma"] != "DHBW Mannheim" || descriptions["dhbw"] != "Alle DHBW-Standorte" {
+	if descriptions["standort-ma"].Description != "DHBW Mannheim" || descriptions["dhbw"].Description != "Alle DHBW-Standorte" {
 		t.Errorf("descriptions = %v", descriptions)
 	}
 }
@@ -237,7 +237,7 @@ func TestParseMappingRefusesInvalidGroupIDs(t *testing.T) {
 		strings.Replace(testMapping, `"group": "dhbw"`, `"group": "dhbw#lehrende"`, 1),
 		strings.Replace(testMapping, `"group": "Standort-CAS"`, `"group": "standort cas"`, 1),
 	} {
-		if _, err := ParseMapping(bad, testRelations(t)); !errors.Is(err, common.ErrInvalidID) {
+		if _, err := ParseMapping(bad, testRelations(t), defaultKinds); !errors.Is(err, common.ErrInvalidID) {
 			t.Errorf("got %v", err)
 		}
 	}
@@ -269,5 +269,23 @@ func TestFetchSkipsInvalidAddresses(t *testing.T) {
 	src.EnsureUser(context.Background(), "a,b@x")
 	if users.lookups != 0 {
 		t.Error("an invalid address was looked up")
+	}
+}
+
+// The mapping gives each group its kind; a kind that is not configured stops the start like an unknown relation.
+func TestMappingKinds(t *testing.T) {
+	raw := `{"attribute":"a","all_group":{"group":"dhbw","kind":"hochschule"},"locations":{"dhbw-mannheim.de":{"group":"standort-ma","kind":"Standort"},"dhbw.de":{"group":"standort-praesidium","kind":"standort"},"x.de":{"group":"ohne"}},"roles":{}}`
+	m, err := ParseMapping(raw, testRelations(t), defaultKinds)
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta := m.Meta()
+	for id, kind := range map[string]string{"dhbw": "hochschule", "standort-ma": "standort", "standort-praesidium": "standort", "ohne": ""} {
+		if g, ok := meta[id]; !ok || g.Kind != kind {
+			t.Errorf("meta[%s] = %+v, %v; want kind %q", id, g, ok, kind)
+		}
+	}
+	if _, err := ParseMapping(strings.Replace(raw, `"kind":"hochschule"`, `"kind":"uni"`, 1), testRelations(t), defaultKinds); err == nil || !strings.Contains(err.Error(), "uni") {
+		t.Errorf("an unknown kind must stop the start, got %v", err)
 	}
 }

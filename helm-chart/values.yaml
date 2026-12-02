@@ -50,6 +50,12 @@ roleProviderService:
   # Imports or API calls naming any other relation are refused.
   groupRelations: []
 
+  # Kinds a group can have ("kurs", "studiengang", …): set by a sync source (CSV
+  # column kind, kind in the keycloak mapping) or by an admin for local groups.
+  # Any other kind is refused. Empty = the service's default list
+  # (hochschule, standort, fakultaet, studiendekanat, studiengang, kurs).
+  groupKinds: []
+
   # Keycloak source: groups derived from the attributes Keycloak holds about
   # every user who has signed in (e.g. the bwIDM affiliation). Empty realmUrl
   # disables it. The service account needs realm-management/view-users only.

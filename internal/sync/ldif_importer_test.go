@@ -32,8 +32,8 @@ func TestParseLDIF_GroupRelationRegexp(t *testing.T) {
 		t.Errorf("tuples = %v", got)
 	}
 	// The relation group's description must not replace the course's.
-	if descriptions["wwi23seb"] != "Kurs WWI23SEB" {
-		t.Errorf("description = %q", descriptions["wwi23seb"])
+	if descriptions["wwi23seb"].Description != "Kurs WWI23SEB" {
+		t.Errorf("description = %q", descriptions["wwi23seb"].Description)
 	}
 }
 

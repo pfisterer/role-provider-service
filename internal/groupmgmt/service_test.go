@@ -31,7 +31,7 @@ func newTestService(t *testing.T, relationNames ...string) (*Service, *storage.M
 	if err := store.CreateSource(context.Background(), local); err != nil {
 		t.Fatal(err)
 	}
-	return NewService(store, nil, relations, local.ID, 5*time.Second, zap.NewNop().Sugar()), store
+	return NewService(store, nil, relations, defaultKinds, local.ID, 5*time.Second, zap.NewNop().Sugar()), store
 }
 
 // person is a signed-in caller holding tokens; their own user token comes first, as from GetUserTokens.
@@ -52,7 +52,7 @@ func TestMembersOfASourceGroupCannotBeChangedThroughTheAPI(t *testing.T) {
 	if err := store.CreateGroup(ctx, &common.Group{ID: "imported", SourceID: &src.ID}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.CreateGroup(ctx, admin, "manual", "", "", nil); err != nil {
+	if _, err := svc.CreateGroup(ctx, admin, "manual", "", "", "", nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -65,7 +65,7 @@ func TestMembersOfASourceGroupCannotBeChangedThroughTheAPI(t *testing.T) {
 	if err := svc.RemoveMember(ctx, admin, "group:imported", "", "user:a@x"); !errors.Is(err, ErrOwnedBySource) {
 		t.Errorf("remove from a source's group: got %v", err)
 	}
-	if _, err := svc.UpdateGroup(ctx, admin, "group:imported", "x", "y"); !errors.Is(err, ErrOwnedBySource) {
+	if _, err := svc.UpdateGroup(ctx, admin, "group:imported", "x", "y", nil); !errors.Is(err, ErrOwnedBySource) {
 		t.Errorf("update a source's group: got %v", err)
 	}
 	if err := svc.AddMember(ctx, admin, "group:manual", "", "user:a@x", nil); err != nil {
@@ -79,12 +79,12 @@ func TestIDsAreValidatedAtTheAPI(t *testing.T) {
 	svc, _ := newTestService(t)
 
 	for _, id := range []string{"", "root-admin,kurs-x", "wwi23seb#dozent", "a b", "grüppe", "group:"} {
-		if _, err := svc.CreateGroup(ctx, admin, id, "", "", nil); !errors.Is(err, common.ErrInvalidID) {
+		if _, err := svc.CreateGroup(ctx, admin, id, "", "", "", nil); !errors.Is(err, common.ErrInvalidID) {
 			t.Errorf("create %q: got %v", id, err)
 		}
 	}
 	// Normalized before it is checked: prefix, case and surrounding space are not an error.
-	g, err := svc.CreateGroup(ctx, admin, " group:Manual ", "", "", nil)
+	g, err := svc.CreateGroup(ctx, admin, " group:Manual ", "", "", "", nil)
 	if err != nil || g.ID != "manual" {
 		t.Fatalf("create: %v, %+v", err, g)
 	}
@@ -127,7 +127,7 @@ func TestDeleteGroup(t *testing.T) {
 		t.Errorf("the refused delete changed something: %v", toks)
 	}
 
-	if _, err := svc.CreateGroup(ctx, admin, "manual", "", "", nil); err != nil {
+	if _, err := svc.CreateGroup(ctx, admin, "manual", "", "", "", nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := svc.AddMember(ctx, admin, "group:manual", "", "user:b@x", nil); err != nil {
@@ -150,7 +150,7 @@ func TestManagersMaintainTheirGroupsOnly(t *testing.T) {
 	svc, _ := newTestService(t, "lehrende")
 
 	for _, id := range []string{"wwi23seb", "wwi23seb-kurs", "other", "studiendekane", "standort-ma"} {
-		if _, err := svc.CreateGroup(ctx, admin, id, "", "", nil); err != nil {
+		if _, err := svc.CreateGroup(ctx, admin, id, "", "", "", nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -188,7 +188,7 @@ func TestManagersMaintainTheirGroupsOnly(t *testing.T) {
 		}
 	}
 
-	if _, err := svc.CreateGroup(ctx, dekan, "mine", "", "", nil); !errors.Is(err, ErrForbidden) {
+	if _, err := svc.CreateGroup(ctx, dekan, "mine", "", "", "", nil); !errors.Is(err, ErrForbidden) {
 		t.Errorf("a manager created a group: %v", err)
 	}
 	if err := svc.DeleteGroup(ctx, dekan, "group:wwi23seb"); !errors.Is(err, ErrForbidden) {
@@ -230,7 +230,7 @@ func TestManagersMaintainTheirGroupsOnly(t *testing.T) {
 func TestExpiringMemberships(t *testing.T) {
 	ctx := context.Background()
 	svc, store := newTestService(t)
-	if _, err := svc.CreateGroup(ctx, admin, "hiwis", "", "", nil); err != nil {
+	if _, err := svc.CreateGroup(ctx, admin, "hiwis", "", "", "", nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -276,7 +276,7 @@ func TestCyclesAreRefused(t *testing.T) {
 	ctx := context.Background()
 	svc, _ := newTestService(t)
 	for _, id := range []string{"a", "b", "c"} {
-		if _, err := svc.CreateGroup(ctx, admin, id, "", "", nil); err != nil {
+		if _, err := svc.CreateGroup(ctx, admin, id, "", "", "", nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -302,11 +302,11 @@ func TestReservedNames(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, id := range []string{"dhbw", "standort-fn"} {
-		if _, err := svc.CreateGroup(ctx, admin, id, "", "", nil); !errors.Is(err, ErrReserved) {
+		if _, err := svc.CreateGroup(ctx, admin, id, "", "", "", nil); !errors.Is(err, ErrReserved) {
 			t.Errorf("create %q: got %v", id, err)
 		}
 	}
-	if _, err := svc.CreateGroup(ctx, admin, "dhbw-ma", "", "", nil); err != nil {
+	if _, err := svc.CreateGroup(ctx, admin, "dhbw-ma", "", "", "", nil); err != nil {
 		t.Errorf("a name the glob does not cover: %v", err)
 	}
 }
@@ -349,7 +349,7 @@ func TestAdoptSource(t *testing.T) {
 func TestHistory(t *testing.T) {
 	ctx := context.Background()
 	svc, _ := newTestService(t)
-	if _, err := svc.CreateGroup(ctx, admin, "kurs", "", "", []string{"user:dekan@x"}); err != nil {
+	if _, err := svc.CreateGroup(ctx, admin, "kurs", "", "", "", []string{"user:dekan@x"}); err != nil {
 		t.Fatal(err)
 	}
 	onBehalf := person("dekan@x")
@@ -383,7 +383,7 @@ func TestHistory(t *testing.T) {
 func TestChangeRelation(t *testing.T) {
 	ctx := context.Background()
 	svc, _ := newTestService(t, "dozent")
-	if _, err := svc.CreateGroup(ctx, admin, "kurs", "", "", []string{"user:dekan@x"}); err != nil {
+	if _, err := svc.CreateGroup(ctx, admin, "kurs", "", "", "", []string{"user:dekan@x"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := svc.AddMember(ctx, admin, "group:kurs", "", "user:anna@x", nil); err != nil {
@@ -415,7 +415,7 @@ func TestDetailListsAreNeverNull(t *testing.T) {
 	ctx := context.Background()
 	svc, _ := newTestService(t)
 	admin := Caller{Actor: "root@x", Admin: true}
-	if _, err := svc.CreateGroup(ctx, admin, "empty", "", "", nil); err != nil {
+	if _, err := svc.CreateGroup(ctx, admin, "empty", "", "", "", nil); err != nil {
 		t.Fatal(err)
 	}
 	d, err := svc.Detail(ctx, admin, "group:empty")
@@ -434,7 +434,7 @@ func TestSearchPrincipalsIsBounded(t *testing.T) {
 	svc, _ := newTestService(t)
 	for i := 1; i <= 15; i++ {
 		id := fmt.Sprintf("kurs-%02d", i)
-		if _, err := svc.CreateGroup(ctx, admin, id, "", "", nil); err != nil {
+		if _, err := svc.CreateGroup(ctx, admin, id, "", "", "", nil); err != nil {
 			t.Fatal(err)
 		}
 		if err := svc.AddMember(ctx, admin, "group:kurs-01", "", fmt.Sprintf("user:student%02d@example.org", i), nil); err != nil {

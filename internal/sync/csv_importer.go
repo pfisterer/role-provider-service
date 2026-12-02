@@ -9,28 +9,27 @@ import (
 	"github.com/pfisterer/role-provider-service/internal/common"
 )
 
-// ParseCSV reads a CSV of group memberships and returns TuplePairs plus the
-// group descriptions found in the file.
+// ParseCSV reads a CSV of group memberships and returns TuplePairs plus what the file says about each group (display name, description, kind).
 //
 // Without a header the columns are group, member and an optional description.
 // A header row (first cell "group" or "group_id") is skipped and names the
-// columns instead, which is how the optional "relation" column is recognised:
+// columns instead, which is how the optional "relation", "kind" and "display_name" columns are recognised:
 //
-//	group,member,description,relation
-//	wwi23seb,anna@dhbw.de,Kurs WWI23SEB,dozent
+//	group,member,description,relation,kind,display_name
+//	wwi23seb,anna@dhbw.de,Kurs WWI23SEB,dozent,kurs,WWI23SEB
 //
 // A row without a relation is a plain membership, so files written before
-// relations existed import unchanged. The description is per group: the last
-// non-empty value for a group wins.
-func ParseCSV(r io.Reader) ([]common.TuplePair, map[string]string, error) {
+// relations existed import unchanged. Description, kind and display name are per group: the last
+// non-empty value for a group wins, except that two different kinds for one group refuse the file.
+func ParseCSV(r io.Reader) ([]common.TuplePair, map[string]common.GroupMeta, error) {
 	reader := csv.NewReader(r)
 	reader.TrimLeadingSpace = true
 	reader.Comment = '#'
 	reader.FieldsPerRecord = -1 // allow variable columns
 
 	var tuples []common.TuplePair
-	descriptions := map[string]string{}
-	cols := csvColumns{group: 0, member: 1, description: 2, relation: -1}
+	meta := map[string]common.GroupMeta{}
+	cols := csvColumns{group: 0, member: 1, description: 2, relation: -1, kind: -1, displayName: -1}
 	lineNum := 0
 
 	for {
@@ -80,16 +79,29 @@ func ParseCSV(r io.Reader) ([]common.TuplePair, map[string]string, error) {
 			return nil, nil, fmt.Errorf("csv line %d: %w", line, err)
 		}
 
+		m := meta[group]
 		if desc := strings.TrimSpace(cell(record, cols.description)); desc != "" {
-			descriptions[group] = desc
+			m.Description = desc
 		}
+		if name := strings.TrimSpace(cell(record, cols.displayName)); name != "" {
+			m.DisplayName = name
+		}
+		// Whether the kind is configured is the engine's to check; here only that the file does not contradict itself.
+		if kind := common.NormalizeID(cell(record, cols.kind)); kind != "" {
+			if m.Kind != "" && m.Kind != kind {
+				line, _ := reader.FieldPos(0)
+				return nil, nil, fmt.Errorf("csv line %d: group %q has kind %q here and %q before", line, group, kind, m.Kind)
+			}
+			m.Kind = kind
+		}
+		meta[group] = m
 		tuples = append(tuples, t)
 	}
-	return tuples, descriptions, nil
+	return tuples, meta, nil
 }
 
 // csvColumns holds the index of each known column; -1 means absent.
-type csvColumns struct{ group, member, description, relation int }
+type csvColumns struct{ group, member, description, relation, kind, displayName int }
 
 func isHeader(record []string) bool {
 	if len(record) == 0 {
@@ -102,7 +114,7 @@ func isHeader(record []string) bool {
 // headerColumns maps the header names to indexes. Unknown names are an error:
 // a misspelt "relaton" column would otherwise import everyone as a plain member.
 func headerColumns(record []string) (csvColumns, error) {
-	cols := csvColumns{group: -1, member: -1, description: -1, relation: -1}
+	cols := csvColumns{group: -1, member: -1, description: -1, relation: -1, kind: -1, displayName: -1}
 	for i, name := range record {
 		switch strings.ToLower(strings.TrimSpace(name)) {
 		case "group", "group_id":
@@ -113,10 +125,14 @@ func headerColumns(record []string) (csvColumns, error) {
 			cols.description = i
 		case "relation":
 			cols.relation = i
+		case "kind":
+			cols.kind = i
+		case "display_name":
+			cols.displayName = i
 		case "name", "note", "":
 			// For the human reading the file; the import ignores it.
 		default:
-			return cols, fmt.Errorf("csv header: unknown column %q (known: group, member, description, relation, name/note)", name)
+			return cols, fmt.Errorf("csv header: unknown column %q (known: group, member, description, relation, kind, display_name, name/note)", name)
 		}
 	}
 	if cols.group < 0 || cols.member < 0 {

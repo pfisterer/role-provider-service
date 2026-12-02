@@ -47,7 +47,7 @@ func TestApplySourceConfigs(t *testing.T) {
 	log := zap.New(core).Sugar()
 	store := storage.NewMemoryStore(log)
 	relations, _ := common.NewRelations(nil)
-	engine := NewEngine(store, relations, log)
+	engine := NewEngine(store, relations, defaultKinds, log)
 
 	dualis := &common.Source{ID: uuid.New(), Name: "dualis", Type: common.SourceTypeCSV, ReservedNames: []string{"dualis-*"}}
 	old := &common.Source{ID: uuid.New(), Name: "alt", Type: common.SourceTypeCSV, Schedule: "0 3 * * *"}
@@ -124,7 +124,7 @@ func TestApplySourceConfigsRefuses(t *testing.T) {
 	log := zap.NewNop().Sugar()
 	store := storage.NewMemoryStore(log)
 	relations, _ := common.NewRelations(nil)
-	engine := NewEngine(store, relations, log)
+	engine := NewEngine(store, relations, defaultKinds, log)
 	local := &common.Source{ID: uuid.New(), Name: "ZWR", Type: common.SourceTypeLocal}
 	dualis := &common.Source{ID: uuid.New(), Name: "dualis", Type: common.SourceTypeCSV}
 	other := &common.Source{ID: uuid.New(), Name: "other", Type: common.SourceTypeCSV}

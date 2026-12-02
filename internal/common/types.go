@@ -38,11 +38,13 @@ const (
 
 // Group represents a named group with optional description.
 type Group struct {
-	ID          string     `json:"id"`    // short ID, e.g. "dept_cs_faculty"
-	Token       string     `json:"token"` // full token, e.g. "group:dept_cs_faculty"
-	DisplayName string     `json:"display_name"`
-	Description string     `json:"description"`
-	SourceID    *uuid.UUID `json:"source_id,omitempty"`
+	ID          string `json:"id"`    // short ID, e.g. "dept_cs_faculty"
+	Token       string `json:"token"` // full token, e.g. "group:dept_cs_faculty"
+	DisplayName string `json:"display_name"`
+	Description string `json:"description"`
+	// Kind says what the group is, from the configured vocabulary (GROUP_KINDS, e.g. "kurs", "studiengang", "standort"); empty means none. A sync source sets it for its groups on every run, an admin for local groups.
+	Kind     string     `json:"kind,omitempty"`
+	SourceID *uuid.UUID `json:"source_id,omitempty"`
 	// SourceName is the name of the source the group belongs to, shown next to the group ("wwi23seb (ZWR)") and searchable like its other fields.
 	SourceName string `json:"source_name,omitempty"`
 	// Relations are the relations someone actually holds in this group
@@ -143,6 +145,13 @@ type Change struct {
 	Relation   string     `json:"relation,omitempty"`
 	ExpiresAt  *time.Time `json:"expires_at,omitempty"`
 	Detail     string     `json:"detail,omitempty"`
+}
+
+// GroupMeta is what a sync source says about one of its groups besides its members. DisplayName and Description, when empty, leave the group's as they are; Kind is the source's to say, so an empty one clears it.
+type GroupMeta struct {
+	DisplayName string
+	Description string
+	Kind        string
 }
 
 // TuplePair is a single group→member relationship used by the sync engine.

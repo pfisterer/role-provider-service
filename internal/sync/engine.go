@@ -25,6 +25,7 @@ func (e *ImportError) Unwrap() error { return e.Err }
 type Engine struct {
 	store     storage.Store
 	relations common.Relations
+	kinds     common.Kinds
 	log       *zap.SugaredLogger
 	// afterSync, if set, is called after a successful sync (e.g. to refresh the
 	// group search cache so imported groups are searchable immediately).
@@ -33,17 +34,17 @@ type Engine struct {
 	keycloak KeycloakFetcher
 }
 
-// KeycloakFetcher reads the Keycloak source: tuples, group descriptions and
+// KeycloakFetcher reads the Keycloak source: tuples, what the mapping says about its groups and
 // notes on attribute values it could not place.
-type KeycloakFetcher func(ctx context.Context) ([]common.TuplePair, map[string]string, []string, error)
+type KeycloakFetcher func(ctx context.Context) ([]common.TuplePair, map[string]common.GroupMeta, []string, error)
 
 // SetKeycloak registers the reader for sources of type keycloak.
 func (e *Engine) SetKeycloak(fn KeycloakFetcher) {
 	e.keycloak = fn
 }
 
-func NewEngine(store storage.Store, relations common.Relations, log *zap.SugaredLogger) *Engine {
-	return &Engine{store: store, relations: relations, log: log}
+func NewEngine(store storage.Store, relations common.Relations, kinds common.Kinds, log *zap.SugaredLogger) *Engine {
+	return &Engine{store: store, relations: relations, kinds: kinds, log: log}
 }
 
 // SetAfterSync registers a callback invoked after each successful sync.
@@ -73,19 +74,22 @@ func (e *Engine) RunSync(ctx context.Context, sourceID uuid.UUID, content []byte
 	}
 
 	var tuples []common.TuplePair
-	var descriptions map[string]string
+	var meta map[string]common.GroupMeta
 	var parseErr error
 	if src.Type == common.SourceTypeKeycloak {
-		tuples, descriptions, logEntry.Notes, parseErr = e.fetchKeycloak(ctx, content)
+		tuples, meta, logEntry.Notes, parseErr = e.fetchKeycloak(ctx, content)
 	} else {
-		tuples, descriptions, parseErr = e.parseTuples(src, content)
+		tuples, meta, parseErr = e.parseTuples(src, content)
 		if parseErr != nil {
 			parseErr = &ImportError{parseErr}
 		}
 	}
 	if parseErr == nil {
-		tuples, descriptions = normalizeIDs(tuples, descriptions)
+		tuples, meta = normalizeIDs(tuples, meta)
 		parseErr = e.checkRelations(tuples)
+	}
+	if parseErr == nil {
+		parseErr = e.checkKinds(meta)
 	}
 	if parseErr == nil {
 		parseErr = CheckOwnership(ctx, e.store, src.ID, groupIDs(tuples))
@@ -102,7 +106,7 @@ func (e *Engine) RunSync(ctx context.Context, sourceID uuid.UUID, content []byte
 
 	e.log.Infow("sync: parsed tuples", "source_id", sourceID, "count", len(tuples))
 
-	added, removed, replaceErr := e.store.ReplaceTuples(ctx, sourceID, tuples, descriptions)
+	added, removed, replaceErr := e.store.ReplaceTuples(ctx, sourceID, tuples, meta)
 	now := time.Now()
 	logEntry.FinishedAt = &now
 	logEntry.TuplesAdded = added
@@ -147,6 +151,25 @@ func (e *Engine) checkRelations(tuples []common.TuplePair) error {
 			}
 			tuples[i].MemberID = common.JoinGroupRelation(group, memberRel)
 		}
+	}
+	return nil
+}
+
+// checkKinds refuses the whole import when a group's kind is not in the configured vocabulary (GROUP_KINDS), for the same reason as checkRelations: a misspelt kind would reach consumers as "none". Checked in a fixed order, so the same file always fails with the same message.
+func (e *Engine) checkKinds(meta map[string]common.GroupMeta) error {
+	ids := make([]string, 0, len(meta))
+	for id := range meta {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	for _, id := range ids {
+		m := meta[id]
+		kind, err := e.kinds.Check(m.Kind)
+		if err != nil {
+			return &ImportError{fmt.Errorf("group %q: %w", id, err)}
+		}
+		m.Kind = kind
+		meta[id] = m
 	}
 	return nil
 }
@@ -209,7 +232,7 @@ func CheckOwnership(ctx context.Context, store storage.Store, sourceID uuid.UUID
 
 // fetchKeycloak reads the Keycloak source. It has no file: an upload to it is
 // refused rather than ignored, so nobody believes they replaced its data.
-func (e *Engine) fetchKeycloak(ctx context.Context, content []byte) ([]common.TuplePair, map[string]string, []string, error) {
+func (e *Engine) fetchKeycloak(ctx context.Context, content []byte) ([]common.TuplePair, map[string]common.GroupMeta, []string, error) {
 	if content != nil {
 		return nil, nil, nil, &ImportError{fmt.Errorf("a keycloak source reads Keycloak and takes no upload")}
 	}
@@ -219,8 +242,8 @@ func (e *Engine) fetchKeycloak(ctx context.Context, content []byte) ([]common.Tu
 	return e.keycloak(ctx)
 }
 
-// parseTuples parses the uploaded data into tuples plus the group descriptions carried by the source. The data comes only from an upload: the service reads no files from its own disk, so a source may not make it read e.g. /proc/self/environ. A source that still has a file path from before stored in the database cannot sync from it any more and is refused with this message.
-func (e *Engine) parseTuples(src *common.Source, content []byte) ([]common.TuplePair, map[string]string, error) {
+// parseTuples parses the uploaded data into tuples plus what the source says about its groups. The data comes only from an upload: the service reads no files from its own disk, so a source may not make it read e.g. /proc/self/environ. A source that still has a file path from before stored in the database cannot sync from it any more and is refused with this message.
+func (e *Engine) parseTuples(src *common.Source, content []byte) ([]common.TuplePair, map[string]common.GroupMeta, error) {
 	if content == nil {
 		return nil, nil, fmt.Errorf("source %q takes its data only by upload (POST /v1/sync/sources/%s/upload); reading a file from the service's disk is no longer supported", src.Name, src.ID)
 	}
@@ -242,14 +265,14 @@ func (e *Engine) parseTuples(src *common.Source, content []byte) ([]common.Tuple
 // normalizeIDs puts every group and member id into the one spelling the store
 // keeps (common.NormalizeID). A file may spell a group or an address with
 // capitals; after this, two spellings are one row.
-func normalizeIDs(tuples []common.TuplePair, descriptions map[string]string) ([]common.TuplePair, map[string]string) {
+func normalizeIDs(tuples []common.TuplePair, meta map[string]common.GroupMeta) ([]common.TuplePair, map[string]common.GroupMeta) {
 	for i := range tuples {
 		tuples[i].GroupID = common.NormalizeID(tuples[i].GroupID)
 		tuples[i].MemberID = common.NormalizeID(tuples[i].MemberID)
 	}
-	normalized := make(map[string]string, len(descriptions))
-	for id, desc := range descriptions {
-		normalized[common.NormalizeID(id)] = desc
+	normalized := make(map[string]common.GroupMeta, len(meta))
+	for id, m := range meta {
+		normalized[common.NormalizeID(id)] = m
 	}
 	return tuples, normalized
 }

@@ -44,8 +44,8 @@ func newManageServer(t *testing.T) testServer {
 		t.Fatal(err)
 	}
 	relations, _ := common.NewRelations([]string{"dozent"})
-	engine := syncp.NewEngine(store, relations, log)
-	svc := groupmgmt.NewService(store, nil, relations, local.ID, 5*time.Second, log)
+	engine := syncp.NewEngine(store, relations, defaultKinds, log)
+	svc := groupmgmt.NewService(store, nil, relations, defaultKinds, local.ID, 5*time.Second, log)
 	router, err := SetupRouter(SetupConfig{
 		Log:                log,
 		APITokens:          []string{readToken},

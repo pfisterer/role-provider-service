@@ -46,6 +46,8 @@ type manageMeResponse struct {
 	ViewsAny bool `json:"views_any"`
 	// Relations a member can hold, "member" first.
 	Relations []string `json:"relations"`
+	// Kinds a group can have (GROUP_KINDS); only admins set one.
+	Kinds []string `json:"kinds"`
 	// SourceName is the name of the local source, shown next to its groups.
 	SourceName string `json:"source_name"`
 }
@@ -89,6 +91,7 @@ func manageMe(svc *groupmgmt.Service, sourceName string) gin.HandlerFunc {
 			ManagesAny: managesAny,
 			ViewsAny:   viewsAny,
 			Relations:  svc.Relations(),
+			Kinds:      svc.Kinds(),
 			SourceName: sourceName,
 		})
 	}
@@ -162,7 +165,7 @@ func manageListGroups(svc *groupmgmt.Service) gin.HandlerFunc {
 // manageCreateGroup godoc
 //
 //	@Summary		Create a group
-//	@Description	Creates a group of the local source. Admins only. An id another source reserves is refused (409).
+//	@Description	Creates a group of the local source, optionally with a kind from GET /v1/manage/me (kinds); an unknown kind is refused (400). Admins only. An id another source reserves is refused (409).
 //	@Tags			manage
 //	@Accept			json
 //	@Produce		json
@@ -180,7 +183,7 @@ func manageCreateGroup(svc *groupmgmt.Service) gin.HandlerFunc {
 		if !bindJSON(c, &req) {
 			return
 		}
-		g, err := svc.CreateGroup(c.Request.Context(), callerOf(c), req.ID, req.DisplayName, req.Description, req.Managers)
+		g, err := svc.CreateGroup(c.Request.Context(), callerOf(c), req.ID, req.DisplayName, req.Description, req.Kind, req.Managers)
 		if err != nil {
 			respondError(c, err)
 			return
@@ -217,15 +220,16 @@ func manageGetGroup(svc *groupmgmt.Service) gin.HandlerFunc {
 // manageUpdateGroup godoc
 //
 //	@Summary		Rename or describe a group
-//	@Description	Sets the display name and description of a group the caller maintains.
+//	@Description	Sets the display name and description of a group the caller maintains, and its kind if the body has one ("" clears it). Changing the kind is for admins (403 otherwise); an unknown kind is refused (400).
 //	@Tags			manage
 //	@Accept			json
 //	@Produce		json
 //	@Security		Bearer
 //	@Param			group	path		string				true	"Group id"
-//	@Param			body	body		updateGroupRequest	true	"Display name and description"
+//	@Param			body	body		updateGroupRequest	true	"Display name, description and optionally kind"
 //	@Success		200		{object}	common.Group
-//	@Failure		403		{object}	map[string]any	"Not maintained by the caller"
+//	@Failure		400		{object}	map[string]any	"Unknown kind"
+//	@Failure		403		{object}	map[string]any	"Not maintained by the caller, or a kind change by a non-admin"
 //	@Failure		404		{object}	map[string]any	"Not found"
 //	@ID				manageUpdateGroup
 //	@Router			/v1/manage/groups/{group} [patch]
@@ -235,7 +239,7 @@ func manageUpdateGroup(svc *groupmgmt.Service) gin.HandlerFunc {
 		if !bindJSON(c, &req) {
 			return
 		}
-		g, err := svc.UpdateGroup(c.Request.Context(), callerOf(c), c.Param("group"), req.DisplayName, req.Description)
+		g, err := svc.UpdateGroup(c.Request.Context(), callerOf(c), c.Param("group"), req.DisplayName, req.Description, req.Kind)
 		if err != nil {
 			respondError(c, err)
 			return

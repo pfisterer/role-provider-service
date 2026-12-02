@@ -99,7 +99,8 @@ func RunApplication() {
 	timeout := time.Duration(cfg.ServiceTimeoutSeconds) * time.Second
 	// Validated in loadAppConfiguration already.
 	relations, _ := common.NewRelations(cfg.GroupRelations)
-	groupSvc := groupmgmt.NewService(store, groupCache, relations, localID, timeout, log)
+	kinds, _ := common.NewKinds(cfg.GroupKinds)
+	groupSvc := groupmgmt.NewService(store, groupCache, relations, kinds, localID, timeout, log)
 
 	// Groups of no source — created through the API before there was a local source, or left by a deleted source — and the sources configured for adoption pass to the local source. Both are no-ops once done.
 	if err := adoptIntoLocal(context.Background(), cfg.AdoptSources, store, groupSvc, log); err != nil {
@@ -120,7 +121,7 @@ func RunApplication() {
 	groupCache.StartAutoRefresh(context.Background(), time.Duration(cfg.GroupCacheRefreshSeconds)*time.Second)
 
 	// Sync engine + scheduler.
-	engine := syncp.NewEngine(store, relations, log)
+	engine := syncp.NewEngine(store, relations, kinds, log)
 	engine.SetAfterSync(func(ctx context.Context) {
 		if err := groupCache.Refresh(ctx); err != nil {
 			log.Warnw("group cache refresh after sync failed", zap.Error(err))
@@ -132,7 +133,7 @@ func RunApplication() {
 	// alone decides whether it exists and how often it runs.
 	var keycloakSourceID *uuid.UUID
 	if cfg.Keycloak.RealmURL != "" {
-		id, err := setupKeycloakSource(context.Background(), cfg.Keycloak, relations, store, engine, groupSvc, log)
+		id, err := setupKeycloakSource(context.Background(), cfg.Keycloak, relations, kinds, store, engine, groupSvc, log)
 		if err != nil {
 			log.Fatalw("keycloak source", zap.Error(err))
 		}
@@ -197,15 +198,15 @@ func RunApplication() {
 }
 
 // setupKeycloakSource connects to Keycloak, checks the mapping against the
-// configured relations, and makes sure the one keycloak source exists with the
+// configured relations and group kinds, and makes sure the one keycloak source exists with the
 // configured schedule. Returns its id.
-func setupKeycloakSource(ctx context.Context, cfg KeycloakConfig, relations common.Relations, store storage.Store,
+func setupKeycloakSource(ctx context.Context, cfg KeycloakConfig, relations common.Relations, kinds common.Kinds, store storage.Store,
 	engine *syncp.Engine, groupSvc *groupmgmt.Service, log *zap.SugaredLogger) (uuid.UUID, error) {
 	client, err := keycloak.NewClient(cfg.RealmURL, cfg.ClientID, cfg.ClientSecret)
 	if err != nil {
 		return uuid.Nil, err
 	}
-	mapping, err := keycloak.ParseMapping(cfg.Mapping, relations)
+	mapping, err := keycloak.ParseMapping(cfg.Mapping, relations, kinds)
 	if err != nil {
 		return uuid.Nil, err
 	}

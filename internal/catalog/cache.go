@@ -77,6 +77,21 @@ func (c *GroupCache) Size() int {
 	return len(c.groups)
 }
 
+// Get returns the cached groups with the given ids, sorted by id; ids not in the cache are left out. The ids must be distinct and normalized.
+func (c *GroupCache) Get(ids []string) []common.Group {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	out := make([]common.Group, 0, len(ids))
+	for _, id := range ids {
+		i := sort.Search(len(c.groups), func(i int) bool { return c.groups[i].ID >= id })
+		if i < len(c.groups) && c.groups[i].ID == id {
+			out = append(out, c.groups[i])
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out
+}
+
 // Search answers a group search box (see query for the syntax). Besides the
 // groups themselves it offers each relation someone holds in a group as an
 // entry of its own — "group:standort-ma#beschaeftigte" — because that token is
@@ -117,7 +132,7 @@ func (c *GroupCache) Search(raw string, limit int) []common.Group {
 	}
 	for _, g := range c.groups {
 		// The source's name is a field like the others, so "zwr" lists the groups maintained here and "bwidm mannheim" narrows to one source.
-		base := []string{fold(g.ID), fold(g.DisplayName), fold(g.Description), fold(g.SourceName)}
+		base := []string{fold(g.ID), fold(g.DisplayName), fold(g.Description), fold(g.SourceName), fold(g.Kind)}
 		consider(g, base)
 		for _, rel := range g.Relations {
 			consider(relationEntry(g, rel), append(base, fold(rel), fold(g.ID)+"#"+fold(rel)))

@@ -41,6 +41,9 @@ var ErrInvalidToken = fmt.Errorf("invalid token: must start with '%s' or '%s'", 
 // ErrInvalidRelation is returned for a relation that is not configured.
 var ErrInvalidRelation = errors.New("invalid relation")
 
+// ErrInvalidKind is returned for a group kind that is not configured.
+var ErrInvalidKind = errors.New("invalid group kind")
+
 // ErrInvalidExpiry is returned for an expiry that is not in the future.
 var ErrInvalidExpiry = errors.New("invalid expiry")
 
@@ -61,6 +64,7 @@ type Service struct {
 	store     storage.Store
 	cache     *catalog.GroupCache
 	relations common.Relations
+	kinds     common.Kinds
 	// localID is the local source: every group created here belongs to it, and only its groups can be changed here.
 	localID uuid.UUID
 	timeout time.Duration
@@ -74,12 +78,24 @@ type Service struct {
 // SetConfiguredSources names the sources the deployment defines besides the local one. Called once at startup, before the service answers requests.
 func (s *Service) SetConfiguredSources(ids []uuid.UUID) { s.configured = ids }
 
-func NewService(store storage.Store, cache *catalog.GroupCache, relations common.Relations, localID uuid.UUID, timeout time.Duration, log *zap.SugaredLogger) *Service {
-	return &Service{store: store, cache: cache, relations: relations, localID: localID, timeout: timeout, log: log}
+func NewService(store storage.Store, cache *catalog.GroupCache, relations common.Relations, kinds common.Kinds, localID uuid.UUID, timeout time.Duration, log *zap.SugaredLogger) *Service {
+	return &Service{store: store, cache: cache, relations: relations, kinds: kinds, localID: localID, timeout: timeout, log: log}
 }
 
 // Relations lists the relations a group can carry, "member" first.
 func (s *Service) Relations() []string { return s.relations.List() }
+
+// Kinds lists the configured group kinds (GROUP_KINDS).
+func (s *Service) Kinds() []string { return s.kinds.List() }
+
+// checkKind returns the normalized kind, or ErrInvalidKind naming the allowed ones.
+func (s *Service) checkKind(kind string) (string, error) {
+	k, err := s.kinds.Check(kind)
+	if err != nil {
+		return "", fmt.Errorf("%w: %v", ErrInvalidKind, err)
+	}
+	return k, nil
+}
 
 // LocalSourceID is the source the groups maintained here belong to.
 func (s *Service) LocalSourceID() uuid.UUID { return s.localID }
@@ -144,10 +160,14 @@ func (s *Service) withSourceNames(ctx context.Context, groups []common.Group) []
 
 // ── Groups ────────────────────────────────────────────────────────────────────
 
-// CreateGroup creates a group of the local source. Admins only; managers, if given, may maintain it from then on.
-func (s *Service) CreateGroup(ctx context.Context, caller Caller, id, displayName, description string, managers []string) (*common.Group, error) {
+// CreateGroup creates a group of the local source, optionally of a kind (GROUP_KINDS). Admins only; managers, if given, may maintain it from then on.
+func (s *Service) CreateGroup(ctx context.Context, caller Caller, id, displayName, description, kind string, managers []string) (*common.Group, error) {
 	if !caller.Admin {
 		return nil, fmt.Errorf("%w: only admins create groups", ErrForbidden)
+	}
+	kind, err := s.checkKind(kind)
+	if err != nil {
+		return nil, err
 	}
 	// Strip prefix if caller accidentally sent "group:foo".
 	id = common.NormalizeID(strings.TrimPrefix(strings.TrimSpace(id), common.GroupPrefix))
@@ -176,6 +196,7 @@ func (s *Service) CreateGroup(ctx context.Context, caller Caller, id, displayNam
 		Token:       common.GroupPrefix + id,
 		DisplayName: ifEmpty(displayName, id),
 		Description: description,
+		Kind:        kind,
 		SourceID:    &localID,
 	}
 	if err := s.store.CreateGroup(ctx, g); err != nil {
@@ -252,6 +273,44 @@ func (s *Service) ListGroups(ctx context.Context, query string, sourceIDStr stri
 	return s.withSourceNames(ctx, groups), nil
 }
 
+// MaxGroupsByID is how many ids one lookup by id may name: far more than the groups a person holds, few enough that the request stays small.
+const MaxGroupsByID = 100
+
+// GroupsByID returns the groups with the given ids, sorted by id; ids that do not exist are left out. An id may be a token ("group:x") or carry a relation ("x#dozent"), which stands for the group, so the tokens of a person can be passed as they are. Served from the search cache when there is one.
+func (s *Service) GroupsByID(ctx context.Context, raw []string) ([]common.Group, error) {
+	var ids []string
+	for _, r := range raw {
+		id, _ := common.SplitGroupRelation(common.NormalizeID(strings.TrimPrefix(strings.TrimSpace(r), common.GroupPrefix)))
+		if id == "" || slices.Contains(ids, id) {
+			continue
+		}
+		if err := common.ValidateGroupID(id); err != nil {
+			return nil, err
+		}
+		if ids = append(ids, id); len(ids) > MaxGroupsByID {
+			return nil, fmt.Errorf("%w: at most %d ids per request", common.ErrInvalidID, MaxGroupsByID)
+		}
+	}
+	if s.cache != nil {
+		return s.cache.Get(ids), nil
+	}
+	ctx, cancel := s.ctx(ctx)
+	defer cancel()
+	out := []common.Group{}
+	for _, id := range ids {
+		g, err := s.store.GetGroup(ctx, id)
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *g)
+	}
+	slices.SortFunc(out, func(a, b common.Group) int { return strings.Compare(a.ID, b.ID) })
+	return s.withSourceNames(ctx, out), nil
+}
+
 // localGroup returns a group of the local source that the caller may maintain: ErrNotFound, ErrOwnedBySource naming the source, or ErrForbidden otherwise.
 func (s *Service) localGroup(ctx context.Context, caller Caller, token string) (*common.Group, error) {
 	_, id, err := parseGroupToken(token)
@@ -300,19 +359,32 @@ func (s *Service) mayManage(ctx context.Context, caller Caller, groupID string) 
 	return false, nil
 }
 
-// UpdateGroup changes the display name and description of a group the caller maintains.
-func (s *Service) UpdateGroup(ctx context.Context, caller Caller, token, displayName, description string) (*common.Group, error) {
+// UpdateGroup changes the display name and description of a group the caller maintains, and its kind when kind is not nil. The kind is for admins only: consumers derive from it what a group is (the course of a person, say), so whoever may set it decides what they read; a manager sending the kind the group already has changes nothing and is not refused.
+func (s *Service) UpdateGroup(ctx context.Context, caller Caller, token, displayName, description string, kind *string) (*common.Group, error) {
 	ctx, cancel := s.ctx(ctx)
 	defer cancel()
 	g, err := s.localGroup(ctx, caller, token)
 	if err != nil {
 		return nil, err
 	}
+	newKind := g.Kind
+	if kind != nil {
+		if newKind, err = s.checkKind(*kind); err != nil {
+			return nil, err
+		}
+		if newKind != g.Kind && !caller.Admin {
+			return nil, fmt.Errorf("%w: only admins set the kind of a group", ErrForbidden)
+		}
+	}
 	displayName = ifEmpty(displayName, g.ID)
-	if err := s.store.UpdateGroup(ctx, g.ID, displayName, description); err != nil {
+	if err := s.store.UpdateGroup(ctx, g.ID, displayName, description, newKind); err != nil {
 		return nil, err
 	}
-	s.record(ctx, caller, common.Change{GroupID: g.ID, Action: common.ChangeGroupUpdated, Detail: displayName + " · " + description})
+	detail := displayName + " · " + description
+	if newKind != g.Kind {
+		detail += " · kind: " + ifEmpty(newKind, "—")
+	}
+	s.record(ctx, caller, common.Change{GroupID: g.ID, Action: common.ChangeGroupUpdated, Detail: detail})
 	s.refreshCache(ctx)
 	updated, err := s.store.GetGroup(ctx, g.ID)
 	if err != nil {

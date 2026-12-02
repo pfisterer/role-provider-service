@@ -23,7 +23,7 @@ func TestEngine_RefusesUnknownRelation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	engine := NewEngine(store, relations, zap.NewNop().Sugar())
+	engine := NewEngine(store, relations, defaultKinds, zap.NewNop().Sugar())
 	src := &common.Source{ID: uuid.New(), Name: "kurse", Type: common.SourceTypeCSV}
 	if err := store.CreateSource(ctx, src); err != nil {
 		t.Fatal(err)
@@ -63,7 +63,7 @@ func TestEngine_StoresEmailsLowercase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	engine := NewEngine(store, relations, zap.NewNop().Sugar())
+	engine := NewEngine(store, relations, defaultKinds, zap.NewNop().Sugar())
 	src := &common.Source{ID: uuid.New(), Name: "kurse", Type: common.SourceTypeCSV}
 	if err := store.CreateSource(ctx, src); err != nil {
 		t.Fatal(err)
@@ -88,7 +88,7 @@ func TestEngine_KeycloakSource(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	engine := NewEngine(store, relations, zap.NewNop().Sugar())
+	engine := NewEngine(store, relations, defaultKinds, zap.NewNop().Sugar())
 	src := &common.Source{ID: uuid.New(), Name: "keycloak", Type: common.SourceTypeKeycloak}
 	if err := store.CreateSource(ctx, src); err != nil {
 		t.Fatal(err)
@@ -98,9 +98,9 @@ func TestEngine_KeycloakSource(t *testing.T) {
 		t.Fatal("a keycloak source without a connection must fail, not import nothing")
 	}
 
-	engine.SetKeycloak(func(context.Context) ([]common.TuplePair, map[string]string, []string, error) {
+	engine.SetKeycloak(func(context.Context) ([]common.TuplePair, map[string]common.GroupMeta, []string, error) {
 		return []common.TuplePair{{GroupID: "Standort-MA", Relation: "studierende", MemberType: "user", MemberID: "A@x"}},
-			map[string]string{"standort-ma": "DHBW Mannheim"}, []string{`unknown scope "y": 1 user(s)`}, nil
+			map[string]common.GroupMeta{"standort-ma": {Description: "DHBW Mannheim"}}, []string{`unknown scope "y": 1 user(s)`}, nil
 	})
 	if err := engine.RunSync(ctx, src.ID, []byte("group,member\n")); err == nil {
 		t.Fatal("an upload to a keycloak source must be refused")
@@ -124,7 +124,7 @@ func TestEngine_GroupBelongsToOneSource(t *testing.T) {
 	ctx := context.Background()
 	store := storage.NewMemoryStore(zap.NewNop().Sugar())
 	relations, _ := common.NewRelations(nil)
-	engine := NewEngine(store, relations, zap.NewNop().Sugar())
+	engine := NewEngine(store, relations, defaultKinds, zap.NewNop().Sugar())
 	csv := &common.Source{ID: uuid.New(), Name: "dhbw-mannheim", Type: common.SourceTypeCSV}
 	other := &common.Source{ID: uuid.New(), Name: "other", Type: common.SourceTypeCSV}
 	for _, s := range []*common.Source{csv, other} {
@@ -161,7 +161,7 @@ func TestEngine_GroupBelongsToOneSource(t *testing.T) {
 // failingStore fails the one write a sync ends with, the way a database would.
 type failingStore struct{ storage.Store }
 
-func (failingStore) ReplaceTuples(context.Context, uuid.UUID, []common.TuplePair, map[string]string) (int, int, error) {
+func (failingStore) ReplaceTuples(context.Context, uuid.UUID, []common.TuplePair, map[string]common.GroupMeta) (int, int, error) {
 	return 0, 0, errors.New(`pq: duplicate key value violates unique constraint "idx_tuple_uniq" DETAIL: Key (obj_id)=(secret)`)
 }
 
@@ -176,13 +176,13 @@ func TestEngine_ImportErrorsAndInternalErrors(t *testing.T) {
 	}
 
 	var importErr *ImportError
-	err := NewEngine(mem, relations, zap.NewNop().Sugar()).RunSync(ctx, src.ID, []byte("group,member\n\"root-admin,kurs-x\",anna@x\n"))
+	err := NewEngine(mem, relations, defaultKinds, zap.NewNop().Sugar()).RunSync(ctx, src.ID, []byte("group,member\n\"root-admin,kurs-x\",anna@x\n"))
 	if !errors.As(err, &importErr) || !errors.Is(err, common.ErrInvalidID) {
 		t.Fatalf("invalid id: got %v", err)
 	}
 
 	store := failingStore{mem}
-	err = NewEngine(store, relations, zap.NewNop().Sugar()).RunSync(ctx, src.ID, []byte("group,member\nkurs,anna@x\n"))
+	err = NewEngine(store, relations, defaultKinds, zap.NewNop().Sugar()).RunSync(ctx, src.ID, []byte("group,member\nkurs,anna@x\n"))
 	if err == nil || errors.As(err, &importErr) {
 		t.Fatalf("database failure: got %v", err)
 	}
@@ -197,7 +197,7 @@ func TestEngine_ReservedNamesAndTheLocalSource(t *testing.T) {
 	ctx := context.Background()
 	store := storage.NewMemoryStore(zap.NewNop().Sugar())
 	relations, _ := common.NewRelations(nil)
-	engine := NewEngine(store, relations, zap.NewNop().Sugar())
+	engine := NewEngine(store, relations, defaultKinds, zap.NewNop().Sugar())
 	kc := &common.Source{ID: uuid.New(), Name: "keycloak", Type: common.SourceTypeKeycloak, ReservedNames: []string{"standort-*"}}
 	csv := &common.Source{ID: uuid.New(), Name: "dhbw-mannheim", Type: common.SourceTypeCSV}
 	local := &common.Source{ID: uuid.New(), Name: "ZWR", Type: common.SourceTypeLocal}
@@ -247,7 +247,7 @@ func TestEngine_MemberGroupRelation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	engine := NewEngine(store, relations, zap.NewNop().Sugar())
+	engine := NewEngine(store, relations, defaultKinds, zap.NewNop().Sugar())
 	src := &common.Source{ID: uuid.New(), Name: "dualis", Type: common.SourceTypeCSV}
 	if err := store.CreateSource(ctx, src); err != nil {
 		t.Fatal(err)
@@ -296,7 +296,7 @@ func TestEngine_CSVWithoutUploadIsRefused(t *testing.T) {
 	if err := store.CreateSource(ctx, src); err != nil {
 		t.Fatal(err)
 	}
-	err = NewEngine(store, relations, zap.NewNop().Sugar()).RunSync(ctx, src.ID, nil)
+	err = NewEngine(store, relations, defaultKinds, zap.NewNop().Sugar()).RunSync(ctx, src.ID, nil)
 	var importErr *ImportError
 	if !errors.As(err, &importErr) || !strings.Contains(err.Error(), "only by upload") {
 		t.Fatalf("err = %v", err)

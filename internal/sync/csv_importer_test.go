@@ -24,15 +24,15 @@ leiter-zwr,someone@dhbw.de
 		t.Errorf("expected 4 tuples, got %d", len(tuples))
 	}
 
-	if got := descriptions["studierende-dhbw-ma"]; got != "Studierende DHBW Mannheim" {
+	if got := descriptions["studierende-dhbw-ma"].Description; got != "Studierende DHBW Mannheim" {
 		t.Errorf("studierende-dhbw-ma description = %q", got)
 	}
 	// An empty description on a later row must not wipe the one already seen.
-	if got := descriptions["studiendekan-wi"]; got != "Studiendekan Wirtschaftsinformatik" {
+	if got := descriptions["studiendekan-wi"].Description; got != "Studiendekan Wirtschaftsinformatik" {
 		t.Errorf("studiendekan-wi description = %q", got)
 	}
 	// A row without a third column simply has no description.
-	if got, ok := descriptions["leiter-zwr"]; ok {
+	if got := descriptions["leiter-zwr"].Description; got != "" {
 		t.Errorf("leiter-zwr should have no description, got %q", got)
 	}
 	// The header row is not mistaken for data.

@@ -130,6 +130,11 @@ spec:
             # Relations a group can carry besides "member" (e.g. dozent,studierende).
             - name: GROUP_RELATIONS
               value: {{ join "," (.Values.roleProviderService.groupRelations | default list) | quote }}
+            {{- with .Values.roleProviderService.groupKinds }}
+            # Kinds a group can have; unset = the service's default list.
+            - name: GROUP_KINDS
+              value: {{ join "," . | quote }}
+            {{- end }}
 
             {{- with .Values.roleProviderService.keycloak }}
             {{- if .realmUrl }}

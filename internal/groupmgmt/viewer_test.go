@@ -34,7 +34,7 @@ func viewerFixture(t *testing.T) *Service {
 	}, nil)
 	must(t, err)
 	for _, id := range []string{"eltern", "programm", "kurs-local", "pruefungsamt", "standort"} {
-		_, err := svc.CreateGroup(ctx, admin, id, "", "", nil)
+		_, err := svc.CreateGroup(ctx, admin, id, "", "", "", nil)
 		must(t, err)
 	}
 	must(t, svc.AddMember(ctx, admin, "group:eltern", "", "group:programm", nil))
@@ -117,7 +117,7 @@ func TestViewersMayOnlyLook(t *testing.T) {
 	if err := svc.RemoveMember(ctx, viewer, "group:programm", "", "group:kurs-local"); !errors.Is(err, ErrForbidden) {
 		t.Errorf("a viewer removed an entry: %v", err)
 	}
-	if _, err := svc.UpdateGroup(ctx, viewer, "group:programm", "x", "y"); !errors.Is(err, ErrForbidden) {
+	if _, err := svc.UpdateGroup(ctx, viewer, "group:programm", "x", "y", nil); !errors.Is(err, ErrForbidden) {
 		t.Errorf("a viewer renamed the group: %v", err)
 	}
 	if err := svc.AddViewer(ctx, viewer, "group:programm", "user:friend@x"); !errors.Is(err, ErrForbidden) {
@@ -246,7 +246,7 @@ func TestViewersOnSyncedGroups(t *testing.T) {
 	}
 	_, _, err := store.ReplaceTuples(ctx, dualis.ID, tuples, nil)
 	must(t, err)
-	_, err = svc.CreateGroup(ctx, admin, "programm", "", "", []string{"user:m@x"})
+	_, err = svc.CreateGroup(ctx, admin, "programm", "", "", "", []string{"user:m@x"})
 	must(t, err)
 	must(t, svc.AddMember(ctx, admin, "group:programm", "", "group:wwi24", nil))
 
@@ -345,7 +345,7 @@ func TestViewingIsCycleSafe(t *testing.T) {
 		{GroupID: "z", MemberType: "group", MemberID: "x"},
 	}, nil)
 	must(t, err)
-	_, err = svc.CreateGroup(ctx, admin, "top", "", "", nil)
+	_, err = svc.CreateGroup(ctx, admin, "top", "", "", "", nil)
 	must(t, err)
 	must(t, svc.AddMember(ctx, admin, "group:top", "", "group:x", nil))
 	must(t, svc.AddViewer(ctx, admin, "group:top", "user:v@x"))

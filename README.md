@@ -24,6 +24,7 @@ A **Zanzibar-style tuple store** with a small HTTP API:
 
 - **Groups** carry a token (`group:dept_cs_faculty`), a display name and a
   description — the last two matter because humans pick groups from search results.
+- **Kinds** say what a group is — `kurs`, `studiengang`, `fakultaet`, `studiendekanat`, `standort`, `hochschule` — so a consumer reads it from the group, not from its name. The vocabulary is configured (`GROUP_KINDS`, that list by default) and checked: an import or API call naming any other kind is refused, a misspelt `studiengnag` is not silently "none". A sync source says the kind of its groups (CSV column `kind`, `kind` in the Keycloak mapping) on every run, so a run without one clears it; admins set it on local groups (`/v1/manage`, also in the self-service UI). Empty means none. The kind is a search term and comes with every group in `GET /v1/groups`.
 - **Members** are users (`user:alice@example.edu`), other **groups** (so groups
   nest, and membership resolves transitively), or **patterns**
   (`*@student.example.edu`), which is how "all students" stays a rule instead of
@@ -32,7 +33,7 @@ A **Zanzibar-style tuple store** with a small HTTP API:
 - **Token resolution** is the primary query: given an address, return every token
   that person holds — direct, inherited through nesting, and matched by pattern.
   That single list is what a consuming service checks its rules against.
-- **Group search** over name, display name and description, so a UI can offer
+- **Group search** over name, display name, description, kind and source, so a UI can offer
   "who should manage this?" without exposing the whole directory.
 - **User search** by email address only (case-insensitive substring). The store holds no names, so nobody can be looked up by name, and people who are members only through a pattern have no row and are not found.
 - **Sync sources** come from the deployment (`SYNC_SOURCES`, see below) and import groups and memberships from **CSV** or **LDIF** files uploaded through the API (`POST /v1/sync/sources/{id}/upload`, with the source's upload token) and keep a per-source log with the last status. A sync replaces every membership that source owns, so a source is always exactly its latest file. The service reads no files from its own disk: a source that still has a `file_path` stored from before syncs only by upload, and the service logs such sources at startup. The database column stays, unused, so an older image still starts on the same database. For the same reason a CSV or LDIF source has no cron `schedule` — a scheduled run would have no content and fail every time — and only the Keycloak source runs on a schedule. A schedule stored on such a source by an older version stays in the database, like the file path, but is not registered: the service names the source in a warning at startup, and the configuration clears it at the next start.
@@ -52,7 +53,7 @@ Most groups are not delivered ready-made by any directory: courses, study progra
 Three kinds of edge hang off a group, and only the first one is membership:
 
 - **Membership** — an entry (`user:`, `group:`, `group:x#relation`, `pattern:`), optionally with a **relation** and an expiry. It is what token resolution follows: the people it reaches hold `group:<id>`, and with a relation also `group:<id>#<relation>` (every relation implies membership).
-- **Managers** maintain a group: a person (`user:<email>`), a group (`group:<id>`) or a relation of one (`group:standort-ma#lehrende`). They change members, managers, viewers, display name and description. Managing a group is not being in it: a manager gains none of the group's rights. Creating and deleting groups is for admins (`ADMIN_TOKENS`, e.g. `group:root-admin`), who maintain every local group.
+- **Managers** maintain a group: a person (`user:<email>`), a group (`group:<id>`) or a relation of one (`group:standort-ma#lehrende`). They change members, managers, viewers, display name and description; the kind is for admins, since consumers take a person's course or study programme from it. Managing a group is not being in it: a manager gains none of the group's rights. Creating and deleting groups is for admins (`ADMIN_TOKENS`, e.g. `group:root-admin`), who maintain every local group.
 - **Viewers** ("Mitglieder einsehen") may look at a group's members, in the same token forms as managers: its direct entries and everyone it counts in the end, through `/v1/manage`. Nothing else — no change, no history, no search of the directory, and like managers no membership and no token. Unlike managers, viewers can be set on a group of any source, e.g. a course group Dualis or Keycloak brings: on a local group whoever may change the managers changes them, on a sync source's group (which has no managers) only admins do. That is the one thing the API changes on a sync source's group; its members, managers, name and description stay with the sync.
 
 - **Expiry**: an entry may carry `expires_at`. Until then it counts; afterwards it grants nothing anywhere membership is resolved, but stays listed as expired until somebody removes it. Adding it again sets a new date.
@@ -88,7 +89,7 @@ Upload tokens stay deployment secrets (`SOURCE_UPLOAD_TOKENS`), issued for the s
 
 ## Import formats
 
-A **CSV** source has one membership per row: `group,member[,description]`. If the first row's first column is `group` or `group_id`, it is a header: it names the columns (`group`, `member`, `description`, `relation`, and `name`/`note` for text the import ignores; any other name is an error) and is skipped. A byte-order mark in front of it, as Excel writes one, is ignored. A `relation` column gives each row's relation; rows without one, and files without the column, are plain memberships. A relation that is not configured fails the whole sync, with the reason in the sync log; lines starting with `#` are comments, rows with fewer than two columns are ignored, and a `group:` prefix in the first column is dropped. The member is `user:<email>`, `group:<name>`, `group:<name>#<relation>` or `pattern:<glob>` (`*` matches any run of characters, case-insensitive); a bare value counts as a user if it contains `@` and as a group otherwise. A group member with a relation stands for the people holding that relation in the group, not for everyone in it; the relation must be configured like the one in the `relation` column, and `#member` is the plain group. The optional description belongs to the group, so the last non-empty one wins.
+A **CSV** source has one membership per row: `group,member[,description]`. If the first row's first column is `group` or `group_id`, it is a header: it names the columns (`group`, `member`, `description`, `relation`, `kind`, `display_name`, and `name`/`note` for text the import ignores; any other name is an error) and is skipped. A byte-order mark in front of it, as Excel writes one, is ignored. A `relation` column gives each row's relation; rows without one, and files without the column, are plain memberships. A relation that is not configured fails the whole sync, with the reason in the sync log; lines starting with `#` are comments, rows with fewer than two columns are ignored, and a `group:` prefix in the first column is dropped. The member is `user:<email>`, `group:<name>`, `group:<name>#<relation>` or `pattern:<glob>` (`*` matches any run of characters, case-insensitive); a bare value counts as a user if it contains `@` and as a group otherwise. A group member with a relation stands for the people holding that relation in the group, not for everyone in it; the relation must be configured like the one in the `relation` column, and `#member` is the plain group. The optional description belongs to the group, so the last non-empty one wins; the same holds for `display_name` (the name shown for the group; without one a new group shows its id, an existing one keeps its name) and for `kind`, except that two different kinds for one group refuse the file. Description and display name of groups that exist already follow the file too. The kind is the file's to say: a group the file names without a kind loses the one it had, so a file written before the column existed clears the kinds of its groups. Files without the new columns import unchanged otherwise.
 
 ```csv
 group,member,description,relation
@@ -101,7 +102,15 @@ wi-programme,group:wwi23seb#studierende,,studierende
 wi-programme,group:wwi23seb#dozent,,dozent
 ```
 
-An **LDIF** source reads entries whose `objectClass` is `groupOfNames`, `groupOfUniqueNames`, `posixGroup` or `group`. The group name is the first `cn` of the entry's DN, its `description` attribute becomes the group description, and each `member`/`uniqueMember` DN is turned into an address by the source's `dn_email_regexp` (required, first capture group, e.g. `mail=([^,]+)`). DNs the expression does not match are skipped. An optional `group_relation_regexp` turns LDAP groups into relations of another group: it is matched against the CN, and its named captures `group` and `relation` give the target — `^(?P<group>.+)-(?P<relation>dozent)$` makes `cn=wwi23seb-dozent` the `dozent` relation of `wwi23seb`. A CN it does not match stays a plain group, and a relation group's description is not applied to the target group.
+With kinds and display names, as the Dualis sync writes them:
+
+```csv
+group,member,description,relation,kind,display_name
+dualis-ma-wwi23seb,anna@example.edu,Kurs MA-WWI23SEB,studierende,kurs,MA-WWI23SEB
+dualis-orga-ma-w-wi,group:dualis-ma-wwi23seb#studierende,,studierende,studiengang,Wirtschaftsinformatik (MA-W-WI)
+```
+
+An **LDIF** source reads entries whose `objectClass` is `groupOfNames`, `groupOfUniqueNames`, `posixGroup` or `group`. The group name is the first `cn` of the entry's DN, its `description` attribute becomes the group description, and each `member`/`uniqueMember` DN is turned into an address by the source's `dn_email_regexp` (required, first capture group, e.g. `mail=([^,]+)`). DNs the expression does not match are skipped. An optional `group_relation_regexp` turns LDAP groups into relations of another group: it is matched against the CN, and its named captures `group` and `relation` give the target — `^(?P<group>.+)-(?P<relation>dozent)$` makes `cn=wwi23seb-dozent` the `dozent` relation of `wwi23seb`. A CN it does not match stays a plain group, and a relation group's description is not applied to the target group. LDIF carries no kind, so the groups of an LDIF source have none.
 
 ### Keycloak
 
@@ -110,15 +119,15 @@ With `KEYCLOAK_REALM_URL` set, the service keeps one source of type `keycloak`, 
 ```json
 {
   "attribute": "edu_person_affiliation",
-  "all_group": {"group": "dhbw", "description": "All locations"},
-  "locations": {"dhbw-mannheim.de": {"group": "standort-ma", "description": "DHBW Mannheim"}},
+  "all_group": {"group": "dhbw", "description": "All locations", "kind": "hochschule"},
+  "locations": {"dhbw-mannheim.de": {"group": "standort-ma", "description": "DHBW Mannheim", "kind": "standort"}},
   "roles": {"student": "studierende", "staff": "beschaeftigte", "employee": "beschaeftigte", "faculty": "lehrende"},
   "ignored_scopes": ["kit.edu"],
   "ignored_values": ["member", "affiliate"]
 }
 ```
 
-The scope picks the location's group, the value the relation held there; a user with a known scope but no mapped value is a plain member. `all_group` receives the same relations across all locations. The two tables are independent, so a combination nobody had yet needs no entry. Nothing is guessed: a scope no location names and a value neither mapped nor ignored grant nothing beyond the location, and are listed in the run's `notes` in the sync log with the number of users carrying them. Every relation under `roles` must be in `GROUP_RELATIONS`, or the service refuses to start.
+The scope picks the location's group, the value the relation held there; a user with a known scope but no mapped value is a plain member. `all_group` receives the same relations across all locations. The two tables are independent, so a combination nobody had yet needs no entry. Nothing is guessed: a scope no location names and a value neither mapped nor ignored grant nothing beyond the location, and are listed in the run's `notes` in the sync log with the number of users carrying them. Every relation under `roles` must be in `GROUP_RELATIONS`, and every `kind` (optional, per group) in `GROUP_KINDS`, or the service refuses to start; the kinds are set on every run like the descriptions.
 
 Keycloak creates a user at their first sign-in, and that sign-in asks for their tokens. So a token request for an address the last run did not know reads that one user (at most once per ten minutes per address, with a three-second timeout) and adds their memberships under the Keycloak source, which the next run then owns.
 
@@ -126,7 +135,7 @@ Keycloak creates a user at their first sign-in, and that sign-in asks for their 
 
 Everything is served under `/v1`, and the service publishes its own OpenAPI description at **`GET /swagger.json`** — that spec is the reference, so it cannot drift from the implementation the way a hand-written endpoint list does.
 
-Three groups of operations exist: reading for the services (a person's tokens — the query consumers actually run —, searching people and groups, a group's members, the relations), the upload of a sync server (`POST /v1/sync/sources/{id}/upload`), and `/v1/manage` for people maintaining groups and admins looking at sources (see above). Groups and memberships change only under `/v1/manage`, sources only in the deployment; the former write routes under `/v1/groups` and `/v1/sync/sources`, the source routes for API tokens and `/v1/admin/health` and `/v1/admin/stats` are gone (`404`) — nothing called them, and `/healthz` and `/readyz` are the health checks. `GET /v1/groups/{token}` is gone too since 0.15.0 (`404`): no service called it; a group's details are in `GET /v1/groups?q=<id>`, its members in `GET /v1/groups/{token}/members`. Every stable GitHub release carries its `swagger.json` as an asset. The self-service UI uses the TypeScript client `@dhbw-cloud/role-provider-client`, built with `make npm-package` and published with `make npm-publish` (a `-test.N` version goes to the `next` dist-tag).
+Three groups of operations exist: reading for the services (a person's tokens — the query consumers actually run —, searching people and groups, a group's members, the relations), the upload of a sync server (`POST /v1/sync/sources/{id}/upload`), and `/v1/manage` for people maintaining groups and admins looking at sources (see above). Groups and memberships change only under `/v1/manage`, sources only in the deployment; the former write routes under `/v1/groups` and `/v1/sync/sources`, the source routes for API tokens and `/v1/admin/health` and `/v1/admin/stats` are gone (`404`) — nothing called them, and `/healthz` and `/readyz` are the health checks. `GET /v1/groups/{token}` is gone too since 0.15.0 (`404`): no service called it; a group's details are in `GET /v1/groups?id=<id>`, its members in `GET /v1/groups/{token}/members`. `GET /v1/groups` with `id` (repeated, `?id=a&id=b`, at most 100) returns exactly those groups with kind, display name, description and source, sorted by id and leaving out ids that do not exist: a consumer passes the `group:` tokens from `/tokens` as they are (`group:` and a `#relation` suffix are accepted) and learns in one call which of them is the person's course, study programme or location. `id` cannot be combined with `q` or `source` (`400`). Every stable GitHub release carries its `swagger.json` as an asset. The self-service UI uses the TypeScript client `@dhbw-cloud/role-provider-client`, built with `make npm-package` and published with `make npm-publish` (a `-test.N` version goes to the `next` dist-tag).
 
 ### Go client
 
@@ -145,7 +154,7 @@ Authentication is by bearer token on everything under `/v1` (only `/`, `/swagger
 | Route | Called by |
 |---|---|
 | `GET /v1/users/{email}/tokens` | dynamic-zones-api, openstack-management-api, llm-management-api (aiaas-management-api), Signavio Auth Helper |
-| `GET /v1/groups` (search) | openstack-management-api |
+| `GET /v1/groups` (search; lookup by `id`) | openstack-management-api; Signavio Auth Helper (kinds of a person's groups) |
 | `GET /v1/users` (search) | openstack-management-api |
 | `GET /v1/groups/{token}/members` | openstack-management-api (Keystone group reconciler), notifications (recipients given as groups) |
 | `GET /v1/relations` | openstack-management-api |
@@ -189,8 +198,9 @@ DEV_AUTH_USER=root.admin@uni.example ADMIN_TOKENS=group:root_uni GROUP_RELATIONS
 | `TRUSTED_PROXIES` | *(empty)* | Reverse proxies (addresses or CIDRs) whose `X-Forwarded-For` is believed for the client IP in the logs (every access log line ends with `from <client>`, rejected tokens log `remote_addr`); empty trusts none, so behind an ingress controller the logs show its pod address. In k3s the pod network, e.g. `10.42.0.0/16` (and `fd00:42::/56` with IPv6) |
 | `DB_TYPE` | `memory` | `memory` \| `postgres` |
 | `DB_CONNECTION_STRING` | local Postgres DSN | Used when `DB_TYPE=postgres` |
-| `DB_ADD_MOCK_DATA` | `false` | Seed example groups and identities |
+| `DB_ADD_MOCK_DATA` | `false` | Seed example groups and identities, with two sync sources (`Dualis`, CSV, and `LDAP`, LDIF) whose groups carry kinds; without `SYNC_SOURCES` exactly these two are the configured sources, so they are not reported as left over |
 | `GROUP_CACHE_REFRESH_SECONDS` | `600` | Backstop interval for reloading the group search snapshot; `<= 0` disables it |
+| `GROUP_KINDS` | `hochschule,standort,fakultaet,studiendekanat,studiengang,kurs` | Kinds a group can have, comma-separated; names as for relations. Any other kind is refused by imports, the Keycloak mapping (at startup) and the API; `GET /v1/manage/me` lists them |
 | `GROUP_RELATIONS` | *(empty)* | Relations a group can carry besides `member`, comma-separated (e.g. `dozent,studierende`); names are lowercase letters, digits, `-`, `_`. `GET /v1/relations` lists them |
 | `KEYCLOAK_REALM_URL` | *(empty)* | Realm issuer URL (`https://…/realms/<name>`); empty disables the Keycloak source |
 | `KEYCLOAK_CLIENT_ID` / `KEYCLOAK_CLIENT_SECRET` | — | Service account with `realm-management/view-users` |
@@ -219,12 +229,12 @@ Who calls what, and with which token, in the DHBW Cloud deployment (dhbw-deploym
 | notifications | in the cluster | resolve | a group's members, for recipients given as groups |
 | [self-service-ui](https://github.com/pfisterer/self-service-ui) | in the cluster, its proxy forwards `/api/groups/*` | the person's ID token (oauth2-proxy) | only `/v1/manage`, the group pages |
 | llm-management-api (aiaas-management-api, GPU cluster) | from outside, through the ingress | resolve, `ROLE_PROVIDER_TOKEN` | a person's tokens |
-| Signavio Auth Helper (another cluster) | from outside, through the ingress | resolve | a person's tokens |
+| Signavio Auth Helper (another cluster) | from outside, through the ingress | resolve | a person's tokens; the kinds of their groups (`GET /v1/groups?id=…`) |
 | Dualis sync server | from outside, through the ingress | upload token of the source `dualis` | `POST /v1/sync/sources/{id}/upload` |
 
 The read token (`API_TOKENS`, required) is held by no service any more; it is for operators. A sync source's log and status are in the self-service UI (`/v1/manage/sources`, admins).
 
-Keep the service **internal to the cluster** where possible, because it answers questions about people. The chart creates an Ingress by default, for path `/` and therefore every route; `ingress.enabled: false` turns it off. Where callers outside the cluster need it, the DHBW Cloud does not use that Ingress but a Traefik IngressRoute of its own (dhbw-deployment, `templates/ingress/`) behind an IP allowlist that opens exactly `GET /v1/users/{email}/tokens` and `POST /v1/sync/sources/{id}/upload`; everything else on that host is a `404` from Traefik, a request from an address outside the allowlist a `403`, an unknown token a `401` from this service. Behind such a proxy, set `TRUSTED_PROXIES` (chart: `roleProviderService.trustedProxies`) to the network it runs in — in k3s the pod network — so the logs name the caller from its `X-Forwarded-For` rather than the proxy's pod; a Traefik allowlist judges the address Traefik itself sees and does not depend on it.
+Keep the service **internal to the cluster** where possible, because it answers questions about people. The chart creates an Ingress by default, for path `/` and therefore every route; `ingress.enabled: false` turns it off. Where callers outside the cluster need it, the DHBW Cloud does not use that Ingress but a Traefik IngressRoute of its own (dhbw-deployment, `templates/ingress/`) behind an IP allowlist that opens exactly `GET /v1/users/{email}/tokens`, `GET /v1/groups` and `POST /v1/sync/sources/{id}/upload`; everything else on that host is a `404` from Traefik, a request from an address outside the allowlist a `403`, an unknown token a `401` from this service. Behind such a proxy, set `TRUSTED_PROXIES` (chart: `roleProviderService.trustedProxies`) to the network it runs in — in k3s the pod network — so the logs name the caller from its `X-Forwarded-For` rather than the proxy's pod; a Traefik allowlist judges the address Traefik itself sees and does not depend on it.
 
 ## Deployment
 

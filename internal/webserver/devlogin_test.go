@@ -35,11 +35,11 @@ func devSetup(t *testing.T, cfg SetupConfig) (SetupConfig, *groupmgmt.Service) {
 		t.Fatal(err)
 	}
 	relations, _ := common.NewRelations([]string{"dozent", "studierende"})
-	svc := groupmgmt.NewService(store, nil, relations, local.ID, 5*time.Second, log)
+	svc := groupmgmt.NewService(store, nil, relations, defaultKinds, local.ID, 5*time.Second, log)
 	if _, err := svc.Adopt(ctx, groupmgmt.Caller{Actor: "system", Admin: true}, nil, "test"); err != nil {
 		t.Fatal(err)
 	}
-	engine := syncp.NewEngine(store, relations, log)
+	engine := syncp.NewEngine(store, relations, defaultKinds, log)
 	cfg.Log = log
 	cfg.APITokens = []string{readToken}
 	cfg.GroupSvc = svc
