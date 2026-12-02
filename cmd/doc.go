@@ -2,10 +2,10 @@
 
 // @title			role-provider-service API
 // @version			1.0
-// @description		Zanzibar-style group membership and token resolution service.
+// @description		Zanzibar-style group membership and token resolution service. Every route under /v1 takes a bearer token: an API token (resolve, read, write or source upload) everywhere except /v1/manage, which takes only the ID token of a person signed in at the self-service UI.
 
 // @securityDefinitions.apikey	Bearer
 // @in							header
 // @name						Authorization
-// @description					Bearer token — value: "Bearer <token>"
+// @description					Bearer token — value: "Bearer <token>". An API token for every route except /v1/manage, the ID token of a signed-in person for /v1/manage.
 package main

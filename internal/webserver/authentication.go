@@ -23,7 +23,7 @@ type resolveRoute struct {
 	Method, Path, Doc string
 }
 
-// resolveRoutes are exactly the calls the consuming services make (dynamic-zones-api, openstack-management-api, llm-management-api): a person's tokens, the group and user search for pickers, a group's resolved members for openstack-management-api's Keystone reconciler, and the configured relations. Nothing that reveals how the graph is maintained — group details with managers and viewers, sync sources and their logs, statistics — and nothing that writes.
+// resolveRoutes are exactly the calls the consuming services make (dynamic-zones-api, openstack-management-api, llm-management-api, notifications, the Signavio Auth Helper): a person's tokens, the group and user search for pickers, a group's resolved members for openstack-management-api's Keystone reconciler, and the configured relations. Nothing that reveals how the graph is maintained — group details with managers and viewers, sync sources and their logs, statistics — and nothing that writes.
 var resolveRoutes = []resolveRoute{
 	{http.MethodGet, "/v1/users/:email/tokens", "GET /v1/users/{email}/tokens"},
 	{http.MethodGet, "/v1/groups", "GET /v1/groups"},

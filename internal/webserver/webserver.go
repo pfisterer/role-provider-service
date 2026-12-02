@@ -181,9 +181,9 @@ const indexHTML = `<!DOCTYPE html>
 </head>
 <body>
   <h1>role-provider-service</h1>
-  <p>Group and role directory. Every <code>/v1</code> endpoint requires an API token:
-     <code>Authorization: Bearer &lt;token&gt;</code>. Read tokens may query the graph;
-     changing groups, memberships or sync sources needs a write token.</p>
+  <p>Group and role directory. Every <code>/v1</code> endpoint requires a bearer token:
+     <code>Authorization: Bearer &lt;token&gt;</code>. Services use API tokens: resolve tokens reach only the routes consumers call (a person's tokens, group and user search, a group's members, relations), read tokens may query the whole graph, changing groups, memberships or sync sources needs a write token, and an upload token only replaces its one sync source.
+     <code>/v1/manage</code> takes no API token but the ID token of a person signed in at the self-service UI.</p>
   <p>API specification: <a href="swagger.json">swagger.json</a> (OpenAPI 2.0).</p>
   <footer>v__VERSION__</footer>
 </body>

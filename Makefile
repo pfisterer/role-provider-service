@@ -119,7 +119,7 @@ npm-publish: npm-package
 	cd $(CLIENT_PKG_DIR) && npm publish --tag "$$TAG"
 
 # ── Go client ─────────────────────────────────────────────────────────────────
-# openstack-management-api and aiaas-management-api call this service through this client, taken as the Go module github.com/pfisterer/role-provider-service/client at a client/vX.Y.Z tag. It used to be generated in each of them from a released swagger.json, and the copies drifted apart. client.gen.go is committed (a Go module is consumed from the repository as it is), and CI fails when it no longer matches the spec. `go run pkg@version` rather than a binary on PATH, so a machine with some other oapi-codegen installed still generates the same file.
+# openstack-management-api, aiaas-management-api (llm-management-api) and notifications call this service through this client, taken as the Go module github.com/pfisterer/role-provider-service/client at a client/vX.Y.Z tag. It used to be generated in each of them from a released swagger.json, and the copies drifted apart. client.gen.go is committed (a Go module is consumed from the repository as it is), and CI fails when it no longer matches the spec. `go run pkg@version` rather than a binary on PATH, so a machine with some other oapi-codegen installed still generates the same file.
 
 client: generate-docs install-npm
 	@echo "🔁 Converting Swagger 2 → OpenAPI 3..."
