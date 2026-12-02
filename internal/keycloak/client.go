@@ -108,7 +108,8 @@ func (c *Client) get(ctx context.Context, path string, out any) error {
 	if err != nil {
 		return fmt.Errorf("keycloak admin API: %w", err)
 	}
-	defer res.Body.Close()
+	// A read-only body: closing it cannot lose anything, so its error says nothing.
+	defer func() { _ = res.Body.Close() }()
 	if res.StatusCode != http.StatusOK {
 		return fmt.Errorf("keycloak admin API: %s", res.Status)
 	}
@@ -138,7 +139,7 @@ func (c *Client) accessToken(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("keycloak token: %w", err)
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	var body struct {
 		AccessToken string `json:"access_token"`
 		ExpiresIn   int    `json:"expires_in"`

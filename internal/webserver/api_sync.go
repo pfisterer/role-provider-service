@@ -51,7 +51,8 @@ func uploadAndSync(engine *syncp.Engine) gin.HandlerFunc {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "missing 'file' in multipart form"})
 			return
 		}
-		defer file.Close()
+		// Read completely below; a failing close of the upload loses nothing.
+		defer func() { _ = file.Close() }()
 
 		content, err := io.ReadAll(file)
 		if err != nil {
