@@ -32,7 +32,7 @@ func RunApplication() {
 	_, log := logging.Init(cfg.DevMode)
 	defer log.Sync() //nolint:errcheck
 	log.Info("Starting role-provider-service")
-	// Write tokens are gone (groups and sources change under /v1/manage only). A deployment that still sets the variable starts anyway, so removing it from the secret can follow the rollout in any order; the warning says it can go.
+	// Write tokens are gone (groups change under /v1/manage only, sources in the deployment). A deployment that still sets the variable starts anyway, so removing it from the secret can follow the rollout in any order; the warning says it can go.
 	if os.Getenv("API_WRITE_TOKENS") != "" {
 		log.Warn("API_WRITE_TOKENS is set but no longer used: nothing under /v1 writes with an API token any more; remove it from the deployment")
 	}
@@ -106,6 +106,12 @@ func RunApplication() {
 		log.Fatalw("adopting groups into the local source", zap.Error(err))
 	}
 
+	// The CSV and LDIF sources the deployment defines; after the adoption, so a source adopted and deleted just now is not reported as unconfigured.
+	configured, err := syncp.ApplySourceConfigs(context.Background(), store, cfg.SyncSources, log)
+	if err != nil {
+		log.Fatalw("configured sources (SYNC_SOURCES)", zap.Error(err))
+	}
+
 	if err := groupCache.Refresh(context.Background()); err != nil {
 		log.Warnw("initial group cache load failed", zap.Error(err))
 	} else {
@@ -131,7 +137,9 @@ func RunApplication() {
 			log.Fatalw("keycloak source", zap.Error(err))
 		}
 		keycloakSourceID = &id
+		configured = append(configured, id)
 	}
+	groupSvc.SetConfiguredSources(configured)
 
 	if err := scheduler.Start(context.Background()); err != nil {
 		log.Warnw("failed to start sync scheduler", zap.Error(err))
@@ -169,7 +177,6 @@ func RunApplication() {
 		GroupSvc:           groupSvc,
 		Store:              store,
 		SyncEngine:         engine,
-		Scheduler:          scheduler,
 		MaxResponseLimit:   cfg.MaxResponseLimit,
 		CORSAllowedOrigins: cfg.CORSAllowedOrigins,
 		TrustedProxies:     cfg.TrustedProxies,

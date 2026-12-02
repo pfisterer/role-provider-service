@@ -209,7 +209,9 @@ type SourceSummary struct {
 	Name string    `json:"name"`
 	Type string    `json:"type"`
 	// Local: groups of this source are maintained here; the others come from their sync.
-	Local          bool       `json:"local"`
+	Local bool `json:"local"`
+	// Configured: the deployment defines this source (the local one, the keycloak source, SYNC_SOURCES). A source that is not configured any more stays with its groups and memberships until it is adopted into the local source (ADOPT_SOURCES).
+	Configured     bool       `json:"configured"`
 	Groups         int        `json:"groups"`
 	LastSyncedAt   *time.Time `json:"last_synced_at,omitempty"`
 	LastSyncStatus string     `json:"last_sync_status,omitempty"`
@@ -251,7 +253,7 @@ func (s *Service) Sources(ctx context.Context, caller Caller) ([]SourceSummary, 
 			reserved = []string{}
 		}
 		out = append(out, SourceSummary{
-			ID: src.ID, Name: src.Name, Type: src.Type, Local: src.ID == s.localID, Groups: count[src.Name],
+			ID: src.ID, Name: src.Name, Type: src.Type, Local: src.ID == s.localID, Configured: src.ID == s.localID || slices.Contains(s.configured, src.ID), Groups: count[src.Name],
 			LastSyncedAt: src.LastSyncedAt, LastSyncStatus: src.LastSyncStatus,
 			Schedule: src.Schedule, DNEmailRegexp: src.DNEmailRegexp, GroupRelationRegexp: src.GroupRelationRegexp,
 			ReservedNames: reserved, CreatedAt: src.CreatedAt, UpdatedAt: src.UpdatedAt,

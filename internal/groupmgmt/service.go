@@ -67,7 +67,12 @@ type Service struct {
 	log     *zap.SugaredLogger
 	// userLookup, if set, runs before a user's tokens are resolved.
 	userLookup func(ctx context.Context, email string)
+	// configured are the sources the deployment defines besides the local one (SYNC_SOURCES, the keycloak source); any other source in the store is shown as not configured.
+	configured []uuid.UUID
 }
+
+// SetConfiguredSources names the sources the deployment defines besides the local one. Called once at startup, before the service answers requests.
+func (s *Service) SetConfiguredSources(ids []uuid.UUID) { s.configured = ids }
 
 func NewService(store storage.Store, cache *catalog.GroupCache, relations common.Relations, localID uuid.UUID, timeout time.Duration, log *zap.SugaredLogger) *Service {
 	return &Service{store: store, cache: cache, relations: relations, localID: localID, timeout: timeout, log: log}
@@ -208,20 +213,6 @@ func (s *Service) checkNotReserved(ctx context.Context, id string) error {
 		}
 	}
 	return nil
-}
-
-func (s *Service) GetGroup(ctx context.Context, token string) (*common.Group, error) {
-	_, id, err := parseGroupToken(token)
-	if err != nil {
-		return nil, err
-	}
-	ctx, cancel := s.ctx(ctx)
-	defer cancel()
-	g, err := s.getGroup(ctx, id, token)
-	if err != nil {
-		return nil, err
-	}
-	return &s.withSourceNames(ctx, []common.Group{*g})[0], nil
 }
 
 func (s *Service) getGroup(ctx context.Context, id, token string) (*common.Group, error) {

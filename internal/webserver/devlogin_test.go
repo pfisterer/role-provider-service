@@ -45,7 +45,6 @@ func devSetup(t *testing.T, cfg SetupConfig) (SetupConfig, *groupmgmt.Service) {
 	cfg.GroupSvc = svc
 	cfg.Store = store
 	cfg.SyncEngine = engine
-	cfg.Scheduler = syncp.NewScheduler(engine, store, log)
 	cfg.MaxResponseLimit = 50
 	cfg.LocalSourceName = "local"
 	return cfg, svc

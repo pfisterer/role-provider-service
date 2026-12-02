@@ -68,6 +68,18 @@ roleProviderService:
   # self-service UI, shown next to them ("wwi23seb (ZWR)").
   localSourceName: "local"
 
+  # CSV and LDIF sources, maintained here and nowhere else (the API only shows them): created at startup if missing, brought to these settings otherwise. A source is found by id if one is given, else by name; give the id of an existing source to pin its identity (its sync server's upload path and all its groups refer to it). The name is the key of its upload token (sourceUploadTokens). A source that drops out of this list is kept, with a warning at startup; to remove one on purpose, list it under adoptSources.
+  #   syncSources:
+  #     - id: 7a86a42b-1f1b-4660-a4c4-d7fe41d1fb86   # optional
+  #       name: dualis
+  #       type: csv                                  # csv | ldif
+  #       reserved_names: ["dualis-*"]
+  #       # LDIF only: dn_email_regexp (required), group_relation_regexp
+  syncSources: []
+
+  # Reverse proxies (addresses or CIDRs) whose X-Forwarded-For names the client in the logs, e.g. the pod network the ingress controller runs in (k3s: 10.42.0.0/16). Empty trusts none: the logs show the proxy's address.
+  trustedProxies: []
+
   # CSV/LDIF sources whose groups and memberships pass to the local source at
   # startup; each is deleted afterwards. Once done there is nothing left to
   # adopt, so an entry can stay until it is removed.

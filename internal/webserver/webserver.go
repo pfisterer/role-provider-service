@@ -27,7 +27,7 @@ import (
 type SetupConfig struct {
 	DevMode        bool
 	Log            *zap.SugaredLogger
-	// APITokens are the read tokens: every GET under /v1 outside /v1/manage. Nothing under /v1 writes with an API token; groups and sources change under /v1/manage, the upload takes an upload token.
+	// APITokens are the read tokens: every GET under /v1 outside /v1/manage. Nothing under /v1 writes with an API token; groups change under /v1/manage, sources in the deployment (SYNC_SOURCES), the upload takes an upload token.
 	APITokens []string
 	// APIResolveTokens may call only the read routes the consuming services need (see resolveRoutes).
 	APIResolveTokens []string
@@ -36,7 +36,6 @@ type SetupConfig struct {
 	GroupSvc           *groupmgmt.Service
 	Store              storage.Store
 	SyncEngine         *syncp.Engine
-	Scheduler          *syncp.Scheduler
 	MaxResponseLimit   int // global upper bound on list endpoints; 0 → default of 50
 	// CORSAllowedOrigins are the browser origins allowed to call /v1
 	// cross-origin. Empty means none — see ginweb.EnableCORS.
@@ -106,7 +105,7 @@ func SetupRouter(cfg SetupConfig) (*gin.Engine, error) {
 			manage.Use(accessLoggingMiddleware(cfg.Log))
 		}
 		registerManageRoutes(manage, cfg.GroupSvc, cfg.LocalSourceName, cfg.MaxResponseLimit)
-		registerManageSourceRoutes(manage, cfg.GroupSvc, cfg.Store, cfg.SyncEngine, cfg.Scheduler)
+		registerManageSourceRoutes(manage, cfg.GroupSvc, cfg.Store, cfg.SyncEngine)
 	}
 
 	// CORS.
@@ -182,7 +181,7 @@ const indexHTML = `<!DOCTYPE html>
   <h1>role-provider-service</h1>
   <p>Group and role directory. Every <code>/v1</code> endpoint requires a bearer token:
      <code>Authorization: Bearer &lt;token&gt;</code>. Services use API tokens: resolve tokens reach only the routes consumers call (a person's tokens, group and user search, a group's members, relations), read tokens may read every route outside <code>/v1/manage</code>, and an upload token only replaces its one sync source. No API token changes groups or sources.
-     <code>/v1/manage</code> takes no API token but the ID token of a person signed in at the self-service UI; groups and sources are maintained there.</p>
+     <code>/v1/manage</code> takes no API token but the ID token of a person signed in at the self-service UI; groups are maintained there, and admins see the sources, which the deployment defines.</p>
   <p>API specification: <a href="swagger.json">swagger.json</a> (OpenAPI 2.0).</p>
   <footer>v__VERSION__</footer>
 </body>
@@ -200,13 +199,13 @@ func (w *capturingWriter) Write(b []byte) (int, error) {
 
 // accessLoggingMiddleware is the production counterpart of
 // debugLoggingMiddleware: same one line per request, but without the response
-// body, which on this service is personal data.
+// body, which on this service is personal data. It names the client: behind a proxy listed in TRUSTED_PROXIES the address it forwards (X-Forwarded-For), otherwise the peer.
 func accessLoggingMiddleware(log *zap.SugaredLogger) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		start := time.Now()
 		c.Next()
-		log.Infof("%s %s → %d (%s)", c.Request.Method, requestPath(c),
-			c.Writer.Status(), time.Since(start).Round(time.Millisecond))
+		log.Infof("%s %s → %d (%s) from %s", c.Request.Method, requestPath(c),
+			c.Writer.Status(), time.Since(start).Round(time.Millisecond), c.ClientIP())
 		logRequestErrors(c, log)
 	}
 }

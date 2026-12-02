@@ -97,3 +97,33 @@ func TestWriteTokensAreIgnored(t *testing.T) {
 		t.Errorf("API_WRITE_TOKENS set: %v", err)
 	}
 }
+
+// SYNC_SOURCES is a JSON list; a misspelt key, a malformed source or a source that is also to be adopted stops the start.
+func TestSyncSources(t *testing.T) {
+	t.Setenv("API_TOKENS", "read-token")
+	t.Setenv("SYNC_SOURCES", `[{"id":"7a86a42b-1f1b-4660-a4c4-d7fe41d1fb86","name":"dualis","type":"csv","reserved_names":["dualis-*"]},{"name":"ad","type":"ldif","dn_email_regexp":"mail=([^,]+)"}]`)
+	cfg, err := loadAppConfiguration()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.SyncSources) != 2 || cfg.SyncSources[0].ID.String() != "7a86a42b-1f1b-4660-a4c4-d7fe41d1fb86" || cfg.SyncSources[0].ReservedNames[0] != "dualis-*" || cfg.SyncSources[1].DNEmailRegexp != "mail=([^,]+)" {
+		t.Errorf("got %+v", cfg.SyncSources)
+	}
+
+	t.Setenv("ADOPT_SOURCES", "dualis")
+	if _, err := loadAppConfiguration(); err == nil || !strings.Contains(err.Error(), "ADOPT_SOURCES") {
+		t.Errorf("configured and adopted: %v", err)
+	}
+	t.Setenv("ADOPT_SOURCES", "")
+
+	for _, bad := range []string{`{"name":"dualis"}`, `[{"name":"dualis","type":"csv","reserved":["x"]}]`, `[{"name":"dualis","type":"csv","id":""}]`, `[{"name":"dualis","type":"keycloak"}]`, `[`} {
+		t.Setenv("SYNC_SOURCES", bad)
+		if _, err := loadAppConfiguration(); err == nil || !strings.Contains(err.Error(), "SYNC_SOURCES") {
+			t.Errorf("%s: %v", bad, err)
+		}
+	}
+	t.Setenv("SYNC_SOURCES", " ")
+	if cfg, err := loadAppConfiguration(); err != nil || len(cfg.SyncSources) != 0 {
+		t.Errorf("empty: %+v %v", cfg.SyncSources, err)
+	}
+}

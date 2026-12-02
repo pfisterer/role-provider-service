@@ -1,6 +1,8 @@
 package app
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"os"
 	"slices"
@@ -9,6 +11,7 @@ import (
 	"github.com/joho/godotenv"
 	"github.com/pfisterer/cloud-self-service-golib/envconf"
 	"github.com/pfisterer/role-provider-service/internal/common"
+	syncp "github.com/pfisterer/role-provider-service/internal/sync"
 	"github.com/pfisterer/role-provider-service/internal/webserver"
 )
 
@@ -55,6 +58,8 @@ type AppConfiguration struct {
 	Keycloak KeycloakConfig `json:"keycloak"`
 	// LocalSourceName is the name of the source that holds the groups maintained here, shown next to them ("wwi23seb (ZWR)").
 	LocalSourceName string `json:"local_source_name"`
+	// SyncSources are the CSV and LDIF sources (SYNC_SOURCES, a JSON list): created at startup if missing, brought to these settings if not, found by ID if one is given, else by name. Like the keycloak and the local source they come from the deployment only; nobody creates, changes or deletes them through the API.
+	SyncSources []syncp.SourceConfig `json:"sync_sources"`
 	// AdoptSources names CSV/LDIF sources whose groups and memberships pass to the local source at startup, after which the source is deleted. Once done there is nothing left to adopt, so the setting can stay until it is removed.
 	AdoptSources []string `json:"adopt_sources"`
 	// OIDC verifies the people who maintain groups through the self-service UI; an empty IssuerURL leaves /v1/manage out.
@@ -138,6 +143,17 @@ func loadAppConfiguration() (AppConfiguration, error) {
 			return AppConfiguration{}, fmt.Errorf("API_RESOLVE_TOKENS: a resolve token is also a read token")
 		}
 	}
+	syncSources, err := parseSyncSources(envconf.String("SYNC_SOURCES", ""))
+	if err != nil {
+		return AppConfiguration{}, fmt.Errorf("SYNC_SOURCES: %w", err)
+	}
+	cfg.SyncSources = syncSources
+	// Adopting a source deletes it, configuring it keeps it: both at once is a contradiction, not an order of operations.
+	for _, name := range cfg.AdoptSources {
+		if slices.ContainsFunc(syncSources, func(c syncp.SourceConfig) bool { return strings.EqualFold(c.Name, name) }) {
+			return AppConfiguration{}, fmt.Errorf("source %q is in both SYNC_SOURCES and ADOPT_SOURCES", name)
+		}
+	}
 	uploadTokens, err := parseSourceUploadTokens(envconf.StringSlice("SOURCE_UPLOAD_TOKENS", nil), cfg.APITokens, cfg.APIResolveTokens)
 	if err != nil {
 		return AppConfiguration{}, fmt.Errorf("SOURCE_UPLOAD_TOKENS: %w", err)
@@ -166,6 +182,20 @@ func loadAppConfiguration() (AppConfiguration, error) {
 	}
 
 	return cfg, nil
+}
+
+// parseSyncSources reads the JSON list of SYNC_SOURCES; empty means none. Unknown keys are refused, so a misspelt setting is an error rather than a default.
+func parseSyncSources(raw string) ([]syncp.SourceConfig, error) {
+	if strings.TrimSpace(raw) == "" {
+		return nil, nil
+	}
+	dec := json.NewDecoder(bytes.NewReader([]byte(raw)))
+	dec.DisallowUnknownFields()
+	var cfgs []syncp.SourceConfig
+	if err := dec.Decode(&cfgs); err != nil {
+		return nil, fmt.Errorf("not a JSON list of sources: %w", err)
+	}
+	return syncp.ValidateSourceConfigs(cfgs)
 }
 
 // parseSourceUploadTokens reads "<source>=<token>" entries. A token that is also a read or resolve token would be both at once, and one shared by two sources would open both, so either is refused.

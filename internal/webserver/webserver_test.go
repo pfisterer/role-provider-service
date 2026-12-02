@@ -46,7 +46,6 @@ func newTestServer(t *testing.T, store storage.Store, trustedProxies []string) t
 	log := zap.New(core).Sugar()
 	relations, _ := common.NewRelations(nil)
 	engine := syncp.NewEngine(store, relations, log)
-	scheduler := syncp.NewScheduler(engine, store, log)
 	svc := groupmgmt.NewService(store, nil, relations, uuid.New(), 5*time.Second, log)
 	router, err := SetupRouter(SetupConfig{
 		Log:                log,
@@ -56,7 +55,6 @@ func newTestServer(t *testing.T, store storage.Store, trustedProxies []string) t
 		GroupSvc:           svc,
 		Store:              store,
 		SyncEngine:         engine,
-		Scheduler:          scheduler,
 		MaxResponseLimit:   50,
 		TrustedProxies:     trustedProxies,
 	})
@@ -167,6 +165,16 @@ func TestClientIPIsNotSpoofable(t *testing.T) {
 		if len(entries) != 1 || entries[0].ContextMap()["remote_addr"] != tc.want {
 			t.Errorf("%s: logged %+v, want remote_addr %s", name, entries, tc.want)
 		}
+
+		// The access log of an accepted request names the same client.
+		req = httptest.NewRequest(http.MethodGet, "/v1/relations", nil)
+		req.RemoteAddr = "10.1.2.3:4567"
+		req.Header.Set("Authorization", "Bearer "+readToken)
+		req.Header.Set("X-Forwarded-For", "203.0.113.7")
+		s.router.ServeHTTP(httptest.NewRecorder(), req)
+		if n := s.logs.FilterMessageSnippet("GET /v1/relations → 200").FilterMessageSnippet("from " + tc.want).Len(); n != 1 {
+			t.Errorf("%s: access log %+v, want the client %s", name, s.logs.FilterMessageSnippet("/v1/relations").All(), tc.want)
+		}
 	}
 }
 
@@ -198,7 +206,7 @@ func TestSourceUploadToken(t *testing.T) {
 		t.Errorf("upload to an invalid id: %d", code)
 	}
 	for _, r := range []struct{ method, path string }{
-		{http.MethodGet, "/v1/groups/dualis-ma-tmb26a"},
+		{http.MethodGet, "/v1/groups/group:dualis-ma-tmb26a/members"},
 		{http.MethodGet, "/v1/groups"},
 		{http.MethodGet, "/v1/users/anna@dhbw.de/tokens"},
 	} {
@@ -246,7 +254,6 @@ func TestResolveToken(t *testing.T) {
 	}
 
 	refused := []struct{ method, path string }{
-		{http.MethodGet, "/v1/groups/group:kurs"},
 		{http.MethodPost, "/v1/sync/sources/" + src.ID.String() + "/upload"},
 	}
 	for _, r := range refused {
@@ -260,7 +267,7 @@ func TestResolveToken(t *testing.T) {
 	}
 
 	// A read token reads every route there is.
-	for _, path := range append(allowed, "/v1/groups/group:kurs") {
+	for _, path := range allowed {
 		if w := s.do(http.MethodGet, path, readToken, "", nil); w.Code != http.StatusOK {
 			t.Errorf("GET %s with a read token: %d %s", path, w.Code, w.Body)
 		}
@@ -291,6 +298,7 @@ func TestRemovedRoutesAreNotFound(t *testing.T) {
 	id := uuid.NewString()
 	for _, r := range []struct{ method, path string }{
 		{http.MethodPost, "/v1/groups"},
+		{http.MethodGet, "/v1/groups/group:kurs"},
 		{http.MethodPatch, "/v1/groups/group:kurs"},
 		{http.MethodPut, "/v1/groups/group:kurs"},
 		{http.MethodDelete, "/v1/groups/group:kurs"},

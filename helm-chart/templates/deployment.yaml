@@ -153,6 +153,9 @@ spec:
             # ── Local source and group maintenance ──────────────────────────
             - name: LOCAL_SOURCE_NAME
               value: {{ .Values.roleProviderService.localSourceName | default "local" | quote }}
+            # CSV and LDIF sources (JSON list), created or brought to these settings at startup.
+            - name: SYNC_SOURCES
+              value: {{ .Values.roleProviderService.syncSources | default list | toJson | quote }}
             - name: ADOPT_SOURCES
               value: {{ join "," (.Values.roleProviderService.adoptSources | default list) | quote }}
             - name: ADMIN_TOKENS
@@ -169,6 +172,9 @@ spec:
             {{- end }}
 
             # ── Miscellaneous ────────────────────────────────────────────────
+            # Proxies whose X-Forwarded-For names the client in the logs.
+            - name: TRUSTED_PROXIES
+              value: {{ join "," (.Values.roleProviderService.trustedProxies | default list) | quote }}
             - name: SERVICE_TIMEOUT_SECONDS
               value: {{ .Values.roleProviderService.serviceTimeoutSeconds | toString | quote }}
 

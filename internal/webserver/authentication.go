@@ -56,7 +56,7 @@ type SourceUploadToken struct {
 
 // BearerAuthMiddleware validates that the request carries a known API token and narrows what the kind of token may reach.
 //
-// The group graph this service serves IS the authorization source for its consumers — whoever can write it can put themselves into group:root-admin. So no API token writes it: groups and sources are changed only under /v1/manage, by people signed in at the self-service UI, and the one write left here is a sync server replacing its own source by upload.
+// The group graph this service serves IS the authorization source for its consumers — whoever can write it can put themselves into group:root-admin. So no API token writes it: groups are changed only under /v1/manage, by people signed in at the self-service UI, sources only by the deployment, and the one write left here is a sync server replacing its own source by upload.
 //
 // A read token reads every route outside /v1/manage; no service holds one any more, it is for operators.
 //

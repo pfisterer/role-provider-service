@@ -2,7 +2,7 @@
 
 // @title			role-provider-service API
 // @version			1.0
-// @description		Zanzibar-style group membership and token resolution service. Every route under /v1 takes a bearer token: an API token (resolve, read, write or source upload) everywhere except /v1/manage, which takes only the ID token of a person signed in at the self-service UI.
+// @description		Zanzibar-style group membership and token resolution service. Every route under /v1 takes a bearer token: an API token (resolve, read or source upload) everywhere except /v1/manage, which takes only the ID token of a person signed in at the self-service UI. Sync sources are defined by the deployment (SYNC_SOURCES); /v1/manage/sources only shows them.
 
 // @securityDefinitions.apikey	Bearer
 // @in							header

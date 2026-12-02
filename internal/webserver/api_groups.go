@@ -13,7 +13,6 @@ import (
 func registerGroupRoutes(rg *gin.RouterGroup, svc *groupmgmt.Service, maxLimit int) {
 	g := rg.Group("/groups")
 	g.GET("", listGroups(svc, maxLimit))
-	g.GET("/:token", getGroup(svc))
 	g.GET("/:token/members", listMembers(svc))
 	rg.GET("/relations", listRelations(svc))
 }
@@ -78,30 +77,6 @@ type createGroupRequest struct {
 	Description string `json:"description"`
 	// Managers may maintain the group: user:<email>, group:<id> or group:<id>#<relation>.
 	Managers []string `json:"managers,omitempty"`
-}
-
-// getGroup godoc
-//
-//	@Summary		Get group
-//	@Description	Returns a single group by its token (e.g. "group:dept_cs").
-//	@Tags			groups
-//	@Produce		json
-//	@Security		Bearer
-//	@Param			token	path		string	true	"Group token (e.g. group:dept_cs)"
-//	@Success		200		{object}	common.Group
-//	@Failure		401		{object}	map[string]any	"Unauthorized"
-//	@Failure		404		{object}	map[string]any	"Not found"
-//	@ID				getGroup
-//	@Router			/v1/groups/{token} [get]
-func getGroup(svc *groupmgmt.Service) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		g, err := svc.GetGroup(c.Request.Context(), c.Param("token"))
-		if err != nil {
-			respondError(c, err)
-			return
-		}
-		c.JSON(http.StatusOK, g)
-	}
 }
 
 type updateGroupRequest struct {
