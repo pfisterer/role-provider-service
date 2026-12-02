@@ -128,13 +128,13 @@ func requireWriteToken(log *zap.SugaredLogger) gin.HandlerFunc {
 	}
 }
 
-// requireWriteOrOwnSource guards the upload: a write token may upload to any source, an upload token only to the source it was issued for. A source that does not exist answers the same as somebody else's, so the token cannot probe for ids.
-func requireWriteOrOwnSource(store storage.Store, log *zap.SugaredLogger) gin.HandlerFunc {
-	write := requireWriteToken(log)
+// requireOwnSource guards the upload: only an upload token may upload, and only to the source it was issued for. A source that does not exist answers the same as somebody else's, so the token cannot probe for ids.
+func requireOwnSource(store storage.Store, log *zap.SugaredLogger) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		source, ok := c.Get(uploadSourceKey)
 		if !ok {
-			write(c)
+			log.Warnw("rejected upload without an upload token", "remote_addr", c.ClientIP(), "path", c.Request.URL.Path)
+			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "only the upload token issued for this source may upload"})
 			return
 		}
 		id, err := uuid.Parse(c.Param("id"))

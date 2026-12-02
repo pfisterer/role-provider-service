@@ -45,6 +45,7 @@ func newManageServer(t *testing.T) testServer {
 	}
 	relations, _ := common.NewRelations([]string{"dozent"})
 	engine := syncp.NewEngine(store, relations, log)
+	svc := groupmgmt.NewService(store, nil, relations, local.ID, 5*time.Second, log)
 	router, err := SetupRouter(SetupConfig{
 		Log:                log,
 		APITokens:          []string{readToken},
@@ -62,15 +63,13 @@ func newManageServer(t *testing.T) testServer {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := testServer{router: router, store: store}
-	for _, body := range []string{`{"id":"root-admin"}`, `{"id":"wwi23seb","managers":["user:dekan@x"]}`, `{"id":"other"}`} {
-		if w := s.do(http.MethodPost, "/v1/groups", writeToken, "application/json", []byte(body)); w.Code != http.StatusCreated {
-			t.Fatalf("create %s: %d %s", body, w.Code, w.Body)
-		}
+	s := testServer{router: router, store: store, svc: svc}
+	addGroup(t, s, "root-admin", "user:root@x")
+	addGroup(t, s, "wwi23seb")
+	if err := svc.AddManager(ctx, system, "group:wwi23seb", "user:dekan@x"); err != nil {
+		t.Fatal(err)
 	}
-	if w := s.do(http.MethodPost, "/v1/groups/group:root-admin/members", writeToken, "application/json", []byte(`{"member":"user:root@x"}`)); w.Code != http.StatusNoContent {
-		t.Fatalf("root admin: %d %s", w.Code, w.Body)
-	}
+	addGroup(t, s, "other")
 	return s
 }
 
@@ -282,26 +281,6 @@ func TestManageViewersOnSyncedGroup(t *testing.T) {
 	}
 }
 
-// The local source is maintained through the group API, not as a sync source.
-func TestLocalSourceIsNotASyncSource(t *testing.T) {
-	s := newManageServer(t)
-	sources, _ := s.store.ListSources(context.Background())
-	id := sources[0].ID.String()
-	if w := s.do(http.MethodDelete, "/v1/sync/sources/"+id, writeToken, "", nil); w.Code != http.StatusConflict {
-		t.Errorf("delete: %d %s", w.Code, w.Body)
-	}
-	if w := s.do(http.MethodPut, "/v1/sync/sources/"+id, writeToken, "application/json", []byte(`{"name":"x"}`)); w.Code != http.StatusConflict {
-		t.Errorf("update: %d %s", w.Code, w.Body)
-	}
-	if w := s.do(http.MethodPost, "/v1/sync/sources/"+id+"/trigger", writeToken, "", nil); w.Code != http.StatusUnprocessableEntity {
-		t.Errorf("trigger: %d %s", w.Code, w.Body)
-	}
-	// A reservation over a local group is refused.
-	if w := s.do(http.MethodPost, "/v1/sync/sources", writeToken, "application/json", []byte(`{"name":"ad","type":"csv","reserved_names":["wwi*"]}`)); w.Code != http.StatusConflict {
-		t.Errorf("reserve a taken name: %d %s", w.Code, w.Body)
-	}
-}
-
 // A page from elsewhere cannot make the browser write here: the UI's proxy would turn the session cookie into a valid bearer.
 func TestManageRefusesCrossOriginWrites(t *testing.T) {
 	s := newManageServer(t)
@@ -320,10 +299,7 @@ func TestManageRefusesCrossOriginWrites(t *testing.T) {
 func TestManageSearchPrincipalsIsBounded(t *testing.T) {
 	s := newManageServer(t)
 	for i := 1; i <= 12; i++ {
-		body := fmt.Sprintf(`{"id":"suchkurs-%02d"}`, i)
-		if w := s.do(http.MethodPost, "/v1/groups", writeToken, "application/json", []byte(body)); w.Code != http.StatusCreated {
-			t.Fatalf("create group: %d %s", w.Code, w.Body)
-		}
+		addGroup(t, s, fmt.Sprintf("suchkurs-%02d", i))
 	}
 	var p groupmgmt.Principals
 	for _, q := range []string{"su", "s", "%20su%20"} {
@@ -335,5 +311,43 @@ func TestManageSearchPrincipalsIsBounded(t *testing.T) {
 	w := s.as(http.MethodGet, "/v1/manage/principals?limit=500&q=suchkurs", "id-root@x", "", "")
 	if err := json.Unmarshal(w.Body.Bytes(), &p); w.Code != http.StatusOK || err != nil || len(p.Groups) != 10 {
 		t.Errorf("q=suchkurs limit=500: %d groups, %d %s", len(p.Groups), w.Code, w.Body)
+	}
+}
+
+// A JSON body is capped at 1 MiB; past that the server stops reading and answers 413.
+func TestJSONBodyLimit(t *testing.T) {
+	s := newManageServer(t)
+	big := `{"id":"kurs","description":"` + strings.Repeat("x", maxJSONBody) + `"}`
+	if w := s.as(http.MethodPost, "/v1/manage/groups", "id-root@x", "", big); w.Code != http.StatusRequestEntityTooLarge {
+		t.Errorf("JSON over the limit: %d %s", w.Code, w.Body)
+	}
+	if w := s.as(http.MethodPost, "/v1/manage/groups", "id-root@x", "", `{"id":"kurs"}`); w.Code != http.StatusCreated {
+		t.Errorf("small JSON: %d %s", w.Code, w.Body)
+	}
+}
+
+// Invalid ids are a 400 naming the problem, not a 500.
+func TestInvalidIDIsBadRequest(t *testing.T) {
+	s := newManageServer(t)
+	if w := s.as(http.MethodPost, "/v1/manage/groups", "id-root@x", "", `{"id":"root-admin,kurs-x"}`); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "group id") {
+		t.Errorf("create: %d %s", w.Code, w.Body)
+	}
+	if w := s.as(http.MethodPost, "/v1/manage/groups/wwi23seb/members", "id-root@x", "", `{"member":"pattern:*"}`); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "pattern") {
+		t.Errorf("add pattern: %d %s", w.Code, w.Body)
+	}
+}
+
+// Deleting a sync source's group is a 409 that says where it changes.
+func TestDeleteSourceGroupIsConflict(t *testing.T) {
+	s := newManageServer(t)
+	src := uuid.New()
+	if err := s.store.CreateGroup(context.Background(), &common.Group{ID: "imported", SourceID: &src}); err != nil {
+		t.Fatal(err)
+	}
+	if w := s.as(http.MethodDelete, "/v1/manage/groups/imported", "id-root@x", "", ""); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "sync source") {
+		t.Errorf("delete: %d %s", w.Code, w.Body)
+	}
+	if w := s.as(http.MethodDelete, "/v1/manage/groups/other", "id-root@x", "", ""); w.Code != http.StatusNoContent {
+		t.Errorf("delete a local group: %d %s", w.Code, w.Body)
 	}
 }

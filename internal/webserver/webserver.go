@@ -131,12 +131,10 @@ func SetupRouter(cfg SetupConfig) (*gin.Engine, error) {
 		apiGroup.Use(accessLoggingMiddleware(cfg.Log))
 	}
 
-	// Route registration.
-	write := requireWriteToken(cfg.Log)
-	registerGroupRoutes(apiGroup, cfg.GroupSvc, cfg.MaxResponseLimit, write)
+	// Route registration: reads for the services, and the upload of a sync server. Everything that changes groups or sources is under /v1/manage.
+	registerGroupRoutes(apiGroup, cfg.GroupSvc, cfg.MaxResponseLimit)
 	registerUserRoutes(apiGroup, cfg.GroupSvc, cfg.Store, cfg.MaxResponseLimit)
-	registerSyncRoutes(apiGroup, cfg.Store, cfg.SyncEngine, cfg.Scheduler, cfg.GroupSvc, write, requireWriteOrOwnSource(cfg.Store, cfg.Log))
-	registerAdminRoutes(apiGroup, cfg.Store)
+	registerSyncRoutes(apiGroup, cfg.SyncEngine, requireOwnSource(cfg.Store, cfg.Log))
 
 	return router, nil
 }
