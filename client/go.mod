@@ -2,7 +2,7 @@ module github.com/pfisterer/role-provider-service/client
 
 go 1.26.0
 
-toolchain go1.27.4
+toolchain go1.27.5
 
 require github.com/oapi-codegen/runtime v1.7.0
 
